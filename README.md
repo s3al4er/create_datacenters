@@ -5,7 +5,7 @@ modular servers assembled from real components, an ISP/BGP network simulation an
 server-side Linux-like terminal with persistent per-device filesystems and full Python 3 and Lua 5.2
 interpreters.
 
-Current version: **0.1.0**.
+Current version: **0.1.1**.
 
 ## Features
 
@@ -93,7 +93,7 @@ Create kinetic blocks to power server racks.
 
 ```bash
 ./gradlew build
-# output: build/libs/create_datacenters-0.1.0.jar
+# output: build/libs/create_datacenters-0.1.1.jar
 ```
 
 Development runs (Create 6.0.10, Flywheel, Ponder, Vanillin and Registrate from `libs/dev` are
@@ -119,7 +119,7 @@ Crafting: use the "Create: Datacenters" creative tab or a vanilla crafting table
    **RMB with an empty hand closes the lid** (the action bar lists any missing parts).
 4. **Shift+RMB** a closed server picks it up as an "Assembled Server" item with all contents.
    Shift+RMB an open chassis disassembles it into the chassis and installed parts.
-5. RMB a closed server with an empty hand to reopen the lid.
+5. RMB a closed standalone server on its top/side/back (or front opens Server Control, which has an Open lid button) to reopen the lid.
 6. Place a **42U rack** (`server_rack`) — it occupies two blocks vertically.
 7. **RMB** the rack with an empty hand opens/closes the mesh door.
 8. Holding an assembled server, **Shift+RMB** the rack (with the door open) inserts it into the
@@ -182,12 +182,14 @@ maxTotalRamMb = 4096
 maxTotalCores = 2
 ```
 
-Consumption model per powered-on server: one 64 GB RAM module occupies 1024 MiB of the budget and
-one EPYC 9754 socket occupies 500 millicores (0.5 core). The limit is intentionally hidden from
-players. When the total exceeds a limit, the server that caused the overflow is powered off; if the
-total is still over, the servers with the largest share of the budget are powered off one by one
-until it fits. SSH sessions to a powered-off server are closed. Items/blocks still allow installing
-up to 8 RAM modules (512 GB) and the 128-core CPU.
+Consumption is based only on actually running DCOS scripts (Python/Lua processes, REPL commands
+and foreground pipeline commands), measured by their thread allocations/CPU load. Installed
+hardware modules never reserve budget: an idle powered-on server consumes 0 even with 512 GB RAM
+and a 128-core CPU. The limit is intentionally hidden from players. When the summed consumption
+exceeds a limit, the device that caused the overflow is powered off (servers) or its terminal
+session reset (laptops); if still over, the devices with the largest real consumption are killed
+until it fits. SSH sessions to a powered-off server are closed. Hardware builds remain fully
+installable; 0 disables a limit.
 
 ## Project Structure
 

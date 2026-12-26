@@ -1,5 +1,7 @@
 package com.createdatacenters.client.python;
 
+import com.createdatacenters.dcos.ScriptResourceManager;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -75,6 +77,7 @@ final class PyBuiltins {
                 "list", "tuple", "dict", "set", "frozenset", "range", "slice")) {
             in.builtins.put(n, in.types.get(n));
         }
+        in.builtins.put("bytearray", in.types.get("bytes"));
         in.builtins.put("property", fn("property", PyBuiltins::builtinProperty));
         in.builtins.put("staticmethod", fn("staticmethod", (i, a, k, l) -> new PyStaticMethod(a.isEmpty() ? PyNone.INSTANCE : a.get(0))));
         in.builtins.put("classmethod", fn("classmethod", (i, a, k, l) -> new PyClassMethod(a.isEmpty() ? PyNone.INSTANCE : a.get(0))));
@@ -261,6 +264,21 @@ final class PyBuiltins {
             case "list": {
                 if (args.isEmpty()) return new PyList();
                 if (args.get(0) instanceof PyList l) return new PyList(l.items);
+                if (args.get(0) instanceof PyRange range) {
+                    java.math.BigInteger len = range.bigLength();
+                    if (len.signum() > 0) {
+                        if (len.bitLength() > 58) {
+                            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+                            throw in.throwError("MemoryError", "range too large to convert to list");
+                        }
+                        long count = len.longValue();
+                        if (count > Integer.MAX_VALUE / 8) {
+                            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+                            throw in.throwError("MemoryError", "range too large to convert to list");
+                        }
+                        ScriptResourceManager.preAllocate(count * 64L);
+                    }
+                }
                 return new PyList(in.toList(args.get(0)));
             }
             case "tuple": {
@@ -446,14 +464,23 @@ final class PyBuiltins {
         String err = kwargs.containsKey("errors") ? needStr(in, kwargs.get("errors"), "errors")
                 : args.size() > 2 ? needStr(in, args.get(2), "errors") : "strict";
         if (o instanceof PyInt i) {
+            if (i.value.signum() < 0) throw in.valueError("negative count");
+            if (i.value.compareTo(java.math.BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+                ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+                throw in.throwError("MemoryError", "bytes allocation too large");
+            }
             int n = i.value.intValue();
-            if (n < 0) throw in.valueError("negative count");
+            ScriptResourceManager.preAllocate(n);
             return new PyBytes(new byte[n]);
         }
         if (o instanceof PyBool b) return new PyBytes(new byte[b.value ? 1 : 0]);
         if (o instanceof PyBytes b) return new PyBytes(b.value.clone());
-        if (o instanceof PyStr s) return new PyBytes(encodeString(in, s.value, enc, err));
+        if (o instanceof PyStr s) {
+            ScriptResourceManager.preAllocate((long) s.value.length() * 2L);
+            return new PyBytes(encodeString(in, s.value, enc, err));
+        }
         List<PyObj> items = in.toList(o);
+        ScriptResourceManager.preAllocate(items.size());
         byte[] out = new byte[items.size()];
         for (int k = 0; k < out.length; k++) {
             int v = PyRuntime.toBigInt(items.get(k), in).intValue();
@@ -1279,13 +1306,23 @@ final class PyBuiltins {
             case "join": return m(name, (i, a, k, l) -> {
                 PyObj iterable = reqArg(i, a, 0, "join");
                 List<PyObj> parts = i.toList(iterable);
-                StringBuilder sb = new StringBuilder();
+                long total = 0;
                 for (int n = 0; n < parts.size(); n++) {
                     if (!(parts.get(n) instanceof PyStr ps)) {
                         throw i.typeError("sequence item " + n + ": expected str instance, " + parts.get(n).typeName() + " found");
                     }
+                    total += ps.value.length();
+                    if (n > 0) total += v.length();
+                    if (total > Integer.MAX_VALUE) {
+                        ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+                        throw i.throwError("MemoryError", "joined string too large");
+                    }
+                }
+                ScriptResourceManager.preAllocate(total * 2L);
+                StringBuilder sb = new StringBuilder();
+                for (int n = 0; n < parts.size(); n++) {
                     if (n > 0) sb.append(v);
-                    sb.append(ps.value);
+                    sb.append(((PyStr) parts.get(n)).value);
                 }
                 return new PyStr(sb.toString());
             });

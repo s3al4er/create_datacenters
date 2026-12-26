@@ -2,6 +2,7 @@ package com.createdatacenters.client.python;
 
 import com.createdatacenters.client.python.PyAst.*;
 import com.createdatacenters.client.python.PyLexer.PySyntaxError;
+import com.createdatacenters.dcos.ScriptResourceManager;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -45,6 +46,7 @@ public final class PyInterpreter {
     int recursionLimit = 400;
     int lastSystemExitCode = 0;
     boolean suppressOutput = false;
+    int resourceTickCounter = 0;
 
     static final class Frame {
         final String file;
@@ -333,6 +335,7 @@ public final class PyInterpreter {
     }
 
     void checkInterrupt() {
+        if ((++resourceTickCounter & 63) == 0) ScriptResourceManager.heartbeat();
         if (Thread.currentThread().isInterrupted()) {
             Thread.interrupted(); // clear so further checks do not instantly re-trigger? keep raised
             throw throwError("KeyboardInterrupt", "");
@@ -1926,17 +1929,13 @@ public final class PyInterpreter {
             case "*": {
                 if (PyRuntime.isInteger(a) && PyRuntime.isInteger(b)) return new PyInt(PyRuntime.toBigInt(a, this).multiply(PyRuntime.toBigInt(b, this)));
                 if (PyRuntime.isRealNumber(a) && PyRuntime.isRealNumber(b)) return new PyFloat(PyRuntime.toDouble(a, this) * PyRuntime.toDouble(b, this));
-                if (a instanceof PyStr s && PyRuntime.isInteger(b)) return new PyStr(s.value.repeat(Math.max(0, intClamp(b))));
-                if (PyRuntime.isInteger(a) && b instanceof PyStr s) return new PyStr(s.value.repeat(Math.max(0, intClamp(a))));
-                if (a instanceof PyList l && PyRuntime.isInteger(b)) return repeatList(l, intClamp(b));
-                if (PyRuntime.isInteger(a) && b instanceof PyList l) return repeatList(l, intClamp(a));
-                if (a instanceof PyTuple t && PyRuntime.isInteger(b)) return new PyTuple(repeatList(new PyList(new ArrayList<>(t.items)), intClamp(b)).items);
-                if (PyRuntime.isInteger(a) && b instanceof PyTuple t) return new PyTuple(repeatList(new PyList(new ArrayList<>(t.items)), intClamp(a)).items);
-                if (a instanceof PyBytes ba && PyRuntime.isInteger(b)) {
-                    byte[] out = new byte[ba.value.length * Math.max(0, intClamp(b))];
-                    for (int i = 0; i < Math.max(0, intClamp(b)); i++) System.arraycopy(ba.value, 0, out, i * ba.value.length, ba.value.length);
-                    return new PyBytes(out);
-                }
+                if (a instanceof PyStr s && PyRuntime.isInteger(b)) return repeatStr(s.value, PyRuntime.toBigInt(b, this));
+                if (PyRuntime.isInteger(a) && b instanceof PyStr s) return repeatStr(s.value, PyRuntime.toBigInt(a, this));
+                if (a instanceof PyList l && PyRuntime.isInteger(b)) return repeatListChecked(l, PyRuntime.toBigInt(b, this));
+                if (PyRuntime.isInteger(a) && b instanceof PyList l) return repeatListChecked(l, PyRuntime.toBigInt(a, this));
+                if (a instanceof PyTuple t && PyRuntime.isInteger(b)) return new PyTuple(repeatListChecked(new PyList(new ArrayList<>(t.items)), PyRuntime.toBigInt(b, this)).items);
+                if (PyRuntime.isInteger(a) && b instanceof PyTuple t) return new PyTuple(repeatListChecked(new PyList(new ArrayList<>(t.items)), PyRuntime.toBigInt(a, this)).items);
+                if (a instanceof PyBytes ba && PyRuntime.isInteger(b)) return repeatBytes(ba.value, PyRuntime.toBigInt(b, this));
                 PyObj r = tryDunder(a, "__mul__", List.of(b), line);
                 if (r != null) return r;
                 r = tryDunder(b, "__rmul__", List.of(a), line);
@@ -2087,6 +2086,56 @@ public final class PyInterpreter {
         if (bi.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) return Integer.MAX_VALUE;
         if (bi.compareTo(BigInteger.valueOf(Integer.MIN_VALUE)) < 0) return Integer.MIN_VALUE;
         return bi.intValue();
+    }
+
+    private PyStr repeatStr(String s, BigInteger count) {
+        if (count.signum() <= 0) return new PyStr("");
+        if (count.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("string repeat count too large");
+        }
+        int n = count.intValue();
+        long len = (long) s.length() * n;
+        if (len > Integer.MAX_VALUE) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("repeated string too long");
+        }
+        ScriptResourceManager.preAllocate(len * 2L);
+        return new PyStr(s.repeat(n));
+    }
+
+    private PyList repeatListChecked(PyList l, BigInteger count) {
+        if (count.signum() <= 0) return new PyList();
+        if (count.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("list repeat count too large");
+        }
+        int n = count.intValue();
+        long total = (long) l.items.size() * n;
+        if (total > Integer.MAX_VALUE / 8) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("repeated list too long");
+        }
+        ScriptResourceManager.preAllocate(total * 8L);
+        return repeatList(l, n);
+    }
+
+    private PyBytes repeatBytes(byte[] bytes, BigInteger count) {
+        if (count.signum() <= 0) return new PyBytes(new byte[0]);
+        if (count.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("bytes repeat count too large");
+        }
+        int n = count.intValue();
+        long len = (long) bytes.length * n;
+        if (len > Integer.MAX_VALUE) {
+            ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+            throw overflowError("repeated bytes too long");
+        }
+        ScriptResourceManager.preAllocate(len);
+        byte[] out = new byte[(int) len];
+        for (int i = 0; i < n; i++) System.arraycopy(bytes, 0, out, i * bytes.length, bytes.length);
+        return new PyBytes(out);
     }
 
     private PyList repeatList(PyList l, int n) {

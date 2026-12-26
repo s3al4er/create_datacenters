@@ -178,12 +178,27 @@ public class ServerBlock extends BaseEntityBlock {
             if (player.isShiftKeyDown()) {
                 pickUp(level, pos, state, be, player);
             } else if (state.getValue(CLOSED)) {
-                NetworkGui.openServerScreen(player, level, pos, -1);
+                if (hit.getDirection() == state.getValue(FACING)) {
+                    NetworkGui.openServerScreen(player, level, pos, -1);
+                } else {
+                    toggleLid(level, pos, state, be, player);
+                }
             } else {
                 toggleLid(level, pos, state, be, player);
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    /** Opens the lid of a standalone closed server (also used from the Server Control GUI). */
+    public static boolean openStandaloneLid(Level level, BlockPos pos, Player player) {
+        BlockState state = level.getBlockState(pos);
+        ServerBlockEntity be = getBlockEntity(level, pos);
+        if (be == null || !(state.getBlock() instanceof ServerBlock) || !state.getValue(CLOSED)) return false;
+        level.setBlock(pos, state.setValue(CLOSED, false), Block.UPDATE_ALL);
+        level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.8f, 1.1f);
+        if (player != null) message(player, "message.create_datacenters.lid_opened");
+        return true;
     }
 
     /** True when the click landed on the power button on the front bezel. */

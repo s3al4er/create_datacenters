@@ -4,15 +4,11 @@ import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlockEntity;
 import com.createdatacenters.content.server.ServerData;
-import com.createdatacenters.content.server.ServerPart;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -20,27 +16,18 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
- * Hidden host resource accounting for all powered-on servers.
- *
- * <p>Each powered-on server consumes 1 GiB of the real RAM budget per installed 64 GB RAM module
- * and 500 millicores per installed EPYC socket. When the total exceeds the configured limit, the
- * server that caused the overflow is powered off first; if the total is still over the limit the
- * fattest remaining servers are powered off one by one until the total fits. The limits are never
- * exposed to players; large hardware builds remain fully installable.</p>
+ * Tracks which servers are powered on so that script resource accounting can power them off and
+ * remove entries when they are dismantled/extracted. Installed hardware never reserves any budget:
+ * limits only apply to real DCOS script consumption tracked by {@link ScriptResourceManager}.
  */
 public final class ServerResourceManager {
     private ServerResourceManager() {}
 
-    public static final int RAM_MB_PER_MODULE = 1024;
-    public static final int MILLICORES_PER_CPU_SOCKET = 500;
     private static final String DATA_NAME = "create_datacenters_powered_servers";
 
     public record Ref(ServerLevel level, BlockPos pos, int slot) {}
@@ -52,14 +39,6 @@ public final class ServerResourceManager {
     }
 
     public record Entry(String dimension, BlockPos pos, int slot, int ramMb, int millicores) {}
-
-    public static int ramMb(ServerData data) {
-        return Math.max(1, data.get(ServerPart.RAM)) * RAM_MB_PER_MODULE;
-    }
-
-    public static int millicores(ServerData data) {
-        return Math.max(1, data.get(ServerPart.CPU)) * MILLICORES_PER_CPU_SOCKET;
-    }
 
     public static String key(Level level, BlockPos pos, int slot) {
         return level.dimension().location() + "|" + pos.asLong() + "|" + slot;
@@ -77,7 +56,7 @@ public final class ServerResourceManager {
                 BlockPos pos = new BlockPos(c.getInt("x"), c.getInt("y"), c.getInt("z"));
                 int slot = c.getInt("slot");
                 data.entries.put(dim + "|" + pos.asLong() + "|" + slot,
-                        new Entry(dim, pos, slot, c.getInt("ramMb"), c.getInt("millicores")));
+                        new Entry(dim, pos, slot, 0, 0));
             }
             return data;
         }
@@ -92,8 +71,6 @@ public final class ServerResourceManager {
                 c.putInt("y", e.pos().getY());
                 c.putInt("z", e.pos().getZ());
                 c.putInt("slot", e.slot());
-                c.putInt("ramMb", e.ramMb());
-                c.putInt("millicores", e.millicores());
                 list.add(c);
             }
             tag.put("servers", list);
@@ -107,7 +84,7 @@ public final class ServerResourceManager {
                 new SavedData.Factory<>(PoweredServers::new, PoweredServers::load, null), DATA_NAME);
     }
 
-    /** Registers a powered-on server (or removes it when off) and enforces the hidden budget. */
+    /** Registers a powered-on server; no resources are reserved by hardware itself. */
     public static Result registerAndEnforce(ServerLevel level, BlockPos pos, int slot, ServerData data) {
         if (!data.isOn()) {
             leave(level, pos, slot);
@@ -115,10 +92,11 @@ public final class ServerResourceManager {
         }
         PoweredServers dataStore = data(level.getServer());
         String key = key(level, pos, slot);
-        dataStore.entries.put(key, new Entry(level.dimension().location().toString(), pos.immutable(), slot,
-                ramMb(data), millicores(data)));
-        dataStore.setDirty();
-        return enforce(level.getServer(), new Ref(level, pos.immutable(), slot));
+        if (!dataStore.entries.containsKey(key)) {
+            dataStore.entries.put(key, new Entry(level.dimension().location().toString(), pos.immutable(), slot, 0, 0));
+            dataStore.setDirty();
+        }
+        return new Result(false, List.of());
     }
 
     public static Result refresh(ServerLevel level, BlockPos pos, int slot, ServerData data) {
@@ -129,121 +107,50 @@ public final class ServerResourceManager {
         if (level == null || level.isClientSide || level.getServer() == null) return;
         PoweredServers dataStore = data(level.getServer());
         if (dataStore.entries.remove(key(level, pos, slot)) != null) dataStore.setDirty();
+        if (level instanceof ServerLevel sl) ScriptResourceManager.dropServer(sl, pos, slot);
     }
 
     public static void leaveRack(ServerLevel level, BlockPos rackPos) {
         PoweredServers dataStore = data(level.getServer());
-        boolean changed = false;
         String dim = level.dimension().location().toString();
         String prefix = dim + "|" + rackPos.asLong() + "|";
-        changed = dataStore.entries.keySet().removeIf(k -> k.startsWith(prefix));
+        boolean changed = dataStore.entries.keySet().removeIf(k -> k.startsWith(prefix));
         if (changed) dataStore.setDirty();
+        for (int slot = 0; slot < 6; slot++) ScriptResourceManager.dropServer(level, rackPos, slot);
     }
 
-    private static long[] totals(PoweredServers dataStore) {
-        long ram = 0, cores = 0;
-        for (Entry e : dataStore.entries.values()) {
-            ram += e.ramMb();
-            cores += e.millicores();
-        }
-        return new long[]{ram, cores};
-    }
-
-    private static boolean over(long ram, long cores, int maxRamMb, long maxMillicores) {
-        return (maxRamMb > 0 && ram > maxRamMb) || (maxMillicores > 0 && cores > maxMillicores);
-    }
-
-    /** Powers off the culprit first, then fattest servers until the hidden budget is respected. */
+    /** Kept for API compatibility; real consumption enforcement lives in ScriptResourceManager. */
     public static Result enforce(MinecraftServer server, @Nullable Ref culprit) {
-        PoweredServers dataStore = data(server);
-        int maxRamMb = DcosConfig.maxTotalRamMb();
-        int maxCores = DcosConfig.maxTotalCores();
-        long maxMillicores = (long) maxCores * 1000L;
-        if (maxRamMb <= 0 && maxCores <= 0) return new Result(false, List.of());
-
-        List<Ref> killed = new ArrayList<>();
-        boolean culpritKilled = false;
-        if (!over(totals(dataStore)[0], totals(dataStore)[1], maxRamMb, maxMillicores)) {
-            return new Result(false, List.of());
-        }
-
-        if (culprit != null) {
-            String ck = key(culprit.level(), culprit.pos(), culprit.slot());
-            Entry ce = dataStore.entries.get(ck);
-            if (ce != null) {
-                powerOff(server, dataStore, ck, ce);
-                killed.add(new Ref(culprit.level(), culprit.pos(), culprit.slot()));
-                culpritKilled = true;
-            }
-            long[] t = totals(dataStore);
-            if (!over(t[0], t[1], maxRamMb, maxMillicores)) {
-                return new Result(culpritKilled, killed);
-            }
-        }
-
-        int guard = 0;
-        while (over(totals(dataStore)[0], totals(dataStore)[1], maxRamMb, maxMillicores) && guard++ < 10000) {
-            Entry fattestKey = null;
-            String fattestScore = null;
-            double best = -1;
-            for (Map.Entry<String, Entry> e : dataStore.entries.entrySet()) {
-                Entry en = e.getValue();
-                double score = 0;
-                if (maxRamMb > 0) score += en.ramMb() / (double) maxRamMb;
-                if (maxCores > 0) score += en.millicores() / (double) maxMillicores;
-                if (score > best) {
-                    best = score;
-                    fattestKey = en;
-                    fattestScore = e.getKey();
-                }
-            }
-            if (fattestKey == null) break;
-            powerOff(server, dataStore, fattestScore, fattestKey);
-            ServerLevel lvl = dimensionLevel(server, fattestKey.dimension());
-            if (lvl != null) killed.add(new Ref(lvl, fattestKey.pos(), fattestKey.slot()));
-        }
-        return new Result(culpritKilled, killed);
+        return new Result(false, List.of());
     }
 
-    private static ServerLevel dimensionLevel(MinecraftServer server, String dimension) {
-        try {
-            return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dimension)));
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static void powerOff(MinecraftServer server, PoweredServers dataStore, String entryKey, Entry entry) {
-        dataStore.entries.remove(entryKey);
-        dataStore.setDirty();
-        ServerLevel level = dimensionLevel(server, entry.dimension());
+    /** Immediately powers off the server at the given location and closes its DCOS sessions. */
+    public static void forcePowerOff(ServerLevel level, BlockPos pos, int slot) {
         if (level == null) return;
-        if (entry.slot() >= 0) {
-            ServerRackBlockEntity rack = ServerRackBlock.getRack(level, entry.pos());
+        if (slot >= 0) {
+            ServerRackBlockEntity rack = ServerRackBlock.getRack(level, pos);
             if (rack != null) {
-                ItemStack stack = rack.getServer(entry.slot());
+                ItemStack stack = rack.getServer(slot);
                 if (!stack.isEmpty()) {
                     ServerData data = ServerData.fromItem(stack);
-                    data.setOn(false);
-                    data.writeToItem(stack);
-                    rack.markChanged();
+                    if (data.isOn()) {
+                        data.setOn(false);
+                        data.writeToItem(stack);
+                        rack.markChanged();
+                    }
                 }
             }
-        } else if (level.getBlockEntity(entry.pos()) instanceof ServerBlockEntity be) {
-            be.getData().setOn(false);
-            be.dataChanged();
+        } else if (level.getBlockEntity(pos) instanceof ServerBlockEntity be) {
+            if (be.getData().isOn()) {
+                be.getData().setOn(false);
+                be.dataChanged();
+            }
         }
-        DcosServerSessions.onServerPoweredOff(level, entry.pos(), entry.slot());
+        leave(level, pos, slot);
+        DcosServerSessions.onServerPoweredOff(level, pos, slot);
     }
 
-    private static int tickCounter = 0;
-
-    /** Periodic hidden enforcement (also covers config reloads and stale entries). */
     public static void tick(MinecraftServer server) {
-        if (server == null || server.getTickCount() % 20 != 0) return;
-        try {
-            enforce(server, null);
-        } catch (Throwable ignored) {
-        }
+        // ScriptResourceManager.tick is called from the server tick event.
     }
 }

@@ -9,6 +9,7 @@ import com.createdatacenters.dcos.DcosInputPayload;
 import com.createdatacenters.dcos.DcosOpenPayload;
 import com.createdatacenters.dcos.DcosScreenPayload;
 import com.createdatacenters.dcos.DcosServerSessions;
+import com.createdatacenters.dcos.ScriptResourceManager;
 import com.createdatacenters.dcos.ServerResourceManager;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -134,7 +135,7 @@ public final class NetworkSync {
         @SubscribeEvent
         public static void onServerTick(ServerTickEvent.Post event) {
             DcosServerSessions.tick(event.getServer());
-            ServerResourceManager.tick(event.getServer());
+            ScriptResourceManager.tick(event.getServer());
         }
 
         @SubscribeEvent

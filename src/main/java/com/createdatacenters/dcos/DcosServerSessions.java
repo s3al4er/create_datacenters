@@ -112,6 +112,7 @@ public final class DcosServerSessions {
             session.disposeAll();
         }
         SESSIONS.clear();
+        ScriptResourceManager.clearAll();
         DcosFsStore.flushAndClear(server);
     }
 
@@ -236,6 +237,7 @@ public final class DcosServerSessions {
         }
 
         void onServerPoweredOff(BlockPos serverPos, int slot) {
+            ScriptResourceManager.dropServer(level, serverPos, slot);
             boolean changed = false;
             for (Screen s : new ArrayList<>(stack)) {
                 if (s == root) continue;
@@ -260,6 +262,7 @@ public final class DcosServerSessions {
         }
 
         void reset() {
+            ScriptResourceManager.dropLaptop(level, laptopPos);
             DcosScreenPayload closed = DcosScreenPayload.closed(laptopPos);
             MinecraftServer server = level.getServer();
             if (server != null) {
@@ -304,6 +307,7 @@ public final class DcosServerSessions {
         String pendingInputPrompt = "";
         EditorState editor;
         DcosProcessManager.Proc sshProc;
+        final ScriptResourceManager.Target resourceTarget;
         volatile boolean disposed = false;
 
         Screen(Session session, Screen parent, BlockPos serverPos, int serverSlot, HardwareProfile hardware,
@@ -316,6 +320,9 @@ public final class DcosServerSessions {
             this.fs = fs;
             this.serverScreen = serverScreen;
             this.sshLabel = sshLabel;
+            this.resourceTarget = (serverScreen && serverPos != null)
+                    ? new ScriptResourceManager.Target(session.level, serverPos, serverSlot, false)
+                    : new ScriptResourceManager.Target(session.level, session.laptopPos, -1, true);
             this.shell = new DcosShell(new DcosShell.Host() {
                 @Override public void print(String text) { appendText(text); }
                 @Override public void clearScreen() {
@@ -346,6 +353,7 @@ public final class DcosServerSessions {
                 @Override public DcosProcessManager processManager() { return session.processes; }
                 @Override public Object processOwner() { return Screen.this; }
                 @Override public DcosFs filesystem() { return fs; }
+                @Override public Object resourceTarget() { return Screen.this.resourceTarget; }
             });
             if (serverScreen) shell.setHostname(this.hardware.hostname());
         }

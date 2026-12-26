@@ -1,6 +1,7 @@
 package com.createdatacenters.client;
 
 import com.createdatacenters.client.lua.DcosLua;
+import com.createdatacenters.dcos.ScriptResourceManager;
 import com.createdatacenters.client.python.DcosPython;
 import com.createdatacenters.client.python.PyEnv;
 import com.createdatacenters.util.HardwareProfile;
@@ -93,6 +94,11 @@ public final class DcosShell {
         default DcosFs filesystem() {
             return DcosFs.get();
         }
+
+        /** Device resource target for hidden script consumption accounting. */
+        default Object resourceTarget() {
+            return null;
+        }
     }
 
     public static final List<String> APPLETS = List.of(
@@ -184,11 +190,14 @@ public final class DcosShell {
             final ScriptSession session = activeRepl;
             replBusy = true;
             Thread t = new Thread(() -> {
+                ScriptResourceManager.Lease lease = attachResources();
                 try {
                     session.feed(line);
+                } catch (ScriptResourceManager.ResourceLimitExceeded ignored) {
                 } catch (Throwable err) {
                     if (!disposed) host.runLater(() -> host.print("interpreter error: " + err));
                 } finally {
+                    ScriptResourceManager.detach(lease);
                     host.runLater(() -> {
                         if (activeRepl == session && session.exited()) {
                             session.close();
@@ -299,6 +308,10 @@ public final class DcosShell {
             foregroundProc = null;
         }
         procs.killByOwner(owner);
+    }
+
+    private ScriptResourceManager.Lease attachResources() {
+        return ScriptResourceManager.attach(host.resourceTarget());
     }
 
     private void executePipeline(List<String> tokens, boolean background) {
@@ -3024,6 +3037,7 @@ public final class DcosShell {
                     ? new RedirectSink(redirectPath, redirectRaw, append, () -> !disposed && !p.killed)
                     : term;
             ShellPyEnv pyEnv = new ShellPyEnv(out, term, finput, fterminal);
+            ScriptResourceManager.Lease lease = attachResources();
             int code = 0;
             try {
                 if (fspec.python) {
@@ -3036,11 +3050,13 @@ public final class DcosShell {
                     DcosLua lua = new DcosLua(pyEnv);
                     code = lua.runSource(fspec.source, fspec.chunkName == null ? "=(command line)" : fspec.chunkName, fspec.restArgs);
                 }
+            } catch (ScriptResourceManager.ResourceLimitExceeded ignored) {
             } catch (Throwable t) {
                 if (!p.killed && !disposed) {
                     pyEnv.write((fspec.python ? "python" : "lua") + ": internal error: " + t + "\n", true);
                 }
             } finally {
+                ScriptResourceManager.detach(lease);
                 pyEnv.flush();
                 out.finish();
                 term.finish();
@@ -3154,6 +3170,7 @@ public final class DcosShell {
         };
         Function<String, String> inputReader = stdin == null ? null : linesReader(stdin);
         ShellPyEnv pyEnv = new ShellPyEnv(sink, sink, inputReader, false);
+        ScriptResourceManager.Lease lease = attachResources();
         try {
             if (spec.python) {
                 DcosPython py = new DcosPython(pyEnv);
@@ -3165,9 +3182,11 @@ public final class DcosShell {
                 DcosLua engine = new DcosLua(pyEnv);
                 engine.runSource(spec.source, spec.chunkName == null ? "=(command line)" : spec.chunkName, spec.restArgs);
             }
+        } catch (ScriptResourceManager.ResourceLimitExceeded ignored) {
         } catch (Throwable t) {
             pyEnv.write("internal error: " + t + "\n", true);
         } finally {
+            ScriptResourceManager.detach(lease);
             pyEnv.flush();
         }
         String out = captured.toString();

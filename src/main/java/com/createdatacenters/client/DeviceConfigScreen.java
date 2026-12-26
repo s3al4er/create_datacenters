@@ -72,6 +72,7 @@ public class DeviceConfigScreen extends Screen {
     private boolean serverOn = false;
     private boolean serverPublic = false;
     private boolean serverHasSsh = false;
+    private boolean serverMounted = false;
 
     public DeviceConfigScreen(GuiSyncPayload data) {
         super(Component.literal(titleFor(data.screen())));
@@ -136,6 +137,7 @@ public class DeviceConfigScreen extends Screen {
             serverPublic = "1".equals(valueAt(v, 2, "0"));
             serverOwner = valueAt(v, 3, "");
             serverHasSsh = "1".equals(valueAt(v, 5, "0"));
+            serverMounted = "1".equals(valueAt(v, 7, "0"));
         }
     }
 
@@ -416,6 +418,13 @@ public class DeviceConfigScreen extends Screen {
         int x = x0 + MARGIN;
         addButton(serverOn ? "Power OFF" : "Power ON", x, btnY, 74, BTN_H, () -> send(1, List.of()));
         x += 78;
+        if (!serverMounted) {
+            addButton("Open lid", x, btnY, 64, BTN_H, () -> {
+                send(6, List.of());
+                this.onClose();
+            });
+            x += 68;
+        }
         addButton("Public access: " + (serverPublic ? "ON" : "OFF"), x, btnY, 120, BTN_H, () -> send(2, List.of()));
         x += 124;
         addButton("Refresh", x, btnY, 54, BTN_H, () -> send(0, List.of()));

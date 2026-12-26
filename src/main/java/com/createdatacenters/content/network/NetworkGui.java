@@ -162,6 +162,7 @@ public final class NetworkGui {
         values.add(String.join(", ", trustedNames));
         values.add(data.hasSshPassword() ? "1" : "0");
         values.add(online ? "1" : "0");
+        values.add(mounted ? "1" : "0");
         PacketDistributor.sendToPlayer(player, new GuiSyncPayload(GuiSyncPayload.TYPE_SERVER, pos, slot, 0, lines, values, message));
     }
 
@@ -641,6 +642,14 @@ public final class NetworkGui {
                 boolean removed = data.untrustByName(name);
                 if (removed) saveServerData(level, action.pos(), action.slot(), data);
                 sendServer(player, level, action.pos(), action.slot(), removed ? "Removed " + name + " from trust" : "Not trusted: " + name);
+            }
+            case 6 -> {
+                if (mounted) {
+                    sendServer(player, level, action.pos(), action.slot(), "Lid can only be opened on a standalone server");
+                    return;
+                }
+                boolean opened = ServerBlock.openStandaloneLid(level, action.pos(), player);
+                sendServer(player, level, action.pos(), action.slot(), opened ? "Lid opened" : "Lid is already open");
             }
             case 5 -> {
                 List<String> v = pad(action.values(), 1);

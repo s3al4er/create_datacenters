@@ -1,6 +1,7 @@
 package com.createdatacenters.client.lua;
 
 import com.createdatacenters.client.python.PyEnv;
+import com.createdatacenters.dcos.ScriptResourceManager;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LoadState;
 import org.luaj.vm2.LuaError;
@@ -88,6 +89,37 @@ public final class DcosLua {
         installPackageAndLoad();
         globals.set("_VERSION", LuaValue.valueOf("Lua 5.2"));
         globals.set("arg", new LuaTable());
+    }
+
+    private void installStringRepGuard() {
+        try {
+            LuaValue stringTable = globals.get("string");
+            if (!stringTable.istable()) return;
+            LuaValue original = stringTable.get("rep");
+            if (!original.isfunction()) return;
+            stringTable.set("rep", new VarArgFunction() {
+                @Override public Varargs invoke(Varargs args) {
+                    String text = args.checkjstring(1);
+                    long n = args.checklong(2);
+                    if (n < 0) n = 0;
+                    String sep = args.optjstring(3, "");
+                    long total;
+                    try {
+                        total = Math.addExact(Math.multiplyExact((long) text.length(), n),
+                                sep.length() * Math.max(0L, n - 1));
+                    } catch (ArithmeticException e) {
+                        total = Long.MAX_VALUE;
+                    }
+                    if (total > Integer.MAX_VALUE) {
+                        ScriptResourceManager.preAllocate(Long.MAX_VALUE);
+                        throw new LuaError("not enough memory");
+                    }
+                    if (total > 0) ScriptResourceManager.preAllocate(total);
+                    return original.invoke(args);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     private void installInterruptHook() {
@@ -912,8 +944,11 @@ public final class DcosLua {
     // --- interruptible instruction hook ------------------------------------------------------
 
     private static final class InterruptDebugLib extends DebugLib {
+        private int ticks = 0;
+
         @Override
         public void onInstruction(int pc, Varargs v, int top) {
+            if ((++ticks & 255) == 0) ScriptResourceManager.heartbeat();
             if (Thread.currentThread().isInterrupted()) {
                 Thread.interrupted();
                 throw new LuaError("interrupted");

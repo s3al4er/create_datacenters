@@ -471,6 +471,8 @@ final class PyRange extends PyObj {
         this.step = step;
     }
 
+    public BigInteger bigLength() { return lengthBig(); }
+
     private BigInteger lengthBig() {
         if (step.signum() > 0) {
             if (start.compareTo(stop) >= 0) return BigInteger.ZERO;

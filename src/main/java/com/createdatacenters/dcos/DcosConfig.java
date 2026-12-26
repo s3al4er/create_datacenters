@@ -6,9 +6,11 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  * Server-side configuration for the hidden simulated host resource budget shared by all
  * powered-on servers. Limits are never shown in player-facing GUIs or tooltips.
  *
- * Consumption model (per powered-on server):
- *   1 x 64 GB RAM module  -> 1024 MiB of the real host budget
- *   1 x EPYC 9754 socket  ->  500 millicores (0.5 core) of the real host budget
+ * Installed hardware never reserves any budget: powered-on servers are idle at 0 usage.
+ * Only actually running DCOS scripts consume the hidden host budget: memory allocated by script
+ * threads and CPU load measured from their thread CPU time. When the total exceeds a limit the
+ * device that caused the overflow is powered off (or its terminal session reset for a laptop);
+ * if still over, the devices with the largest usage are killed until the total fits.
  */
 public final class DcosConfig {
     private DcosConfig() {}
