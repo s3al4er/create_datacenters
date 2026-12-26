@@ -88,11 +88,6 @@ public class PowerCableItem extends Item {
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }
-        if (NetworkHelper.tooFar(rack, generator)) {
-            NetworkHelper.error(player, "message.create_datacenters.lan_too_far");
-            NetworkHelper.playFail(level, pos);
-            return InteractionResult.SUCCESS;
-        }
         net.add(generator, rack, via);
         NetworkData.broadcast(level);
         NetworkHelper.message(player, "message.create_datacenters.power_connected");

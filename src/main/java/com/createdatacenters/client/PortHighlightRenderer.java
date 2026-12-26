@@ -57,6 +57,7 @@ public final class PortHighlightRenderer {
     private static List<Marker> markers = List.of();
     private static Item cachedItem;
     private static NetworkEndpoint cachedPending;
+    private static List<BlockPos> cachedVia = List.of();
     private static long cachedRevision = -1;
     private static long cachedTick = Long.MIN_VALUE;
     private static Component lastOverlay;
@@ -79,18 +80,21 @@ public final class PortHighlightRenderer {
         Level level = mc.level;
         long tick = level.getGameTime();
         NetworkEndpoint pending = NetworkHelper.getPending(stack);
+        List<BlockPos> via = NetworkHelper.getPendingWaypoints(stack);
         long revision = ClientNetwork.revision();
         if (cachedItem != stack.getItem() || !Objects.equals(cachedPending, pending)
+                || !cachedVia.equals(via)
                 || cachedRevision != revision || tick - cachedTick >= 10 || tick < cachedTick) {
-            markers = scan(level, mc.player.blockPosition(), lan, fiber, power, pending);
+            markers = scan(level, mc.player.blockPosition(), lan, fiber, power, pending, via);
             cachedItem = stack.getItem();
             cachedPending = pending;
+            cachedVia = via;
             cachedRevision = revision;
             cachedTick = tick;
         }
 
         NetworkEndpoint target = resolveTarget(mc, level, lan, fiber, power);
-        updateOverlay(mc, level, tick, target, lan, fiber, power, pending);
+        updateOverlay(mc, level, tick, target, lan, fiber, power, pending, via);
 
         PoseStack pose = event.getPoseStack();
         if (pose == null || markers.isEmpty()) return;
@@ -141,7 +145,8 @@ public final class PortHighlightRenderer {
     }
 
     private static void updateOverlay(Minecraft mc, Level level, long tick, @Nullable NetworkEndpoint target,
-                                      boolean lan, boolean fiber, boolean power, @Nullable NetworkEndpoint pending) {
+                                      boolean lan, boolean fiber, boolean power, @Nullable NetworkEndpoint pending,
+                                      List<BlockPos> via) {
         if (target == null) {
             lastOverlay = null;
             return;
@@ -152,7 +157,7 @@ public final class PortHighlightRenderer {
             suffix = Component.translatable("port.create_datacenters.incompatible").withStyle(ChatFormatting.RED);
         } else if (ClientNetwork.isLinked(target)) {
             suffix = Component.translatable("port.create_datacenters.busy").withStyle(ChatFormatting.RED);
-        } else if (pending != null && tooFar(pending, target, lan, fiber, power)) {
+        } else if (pending != null && tooFar(pending, target, lan, fiber, power, via)) {
             suffix = Component.translatable("port.create_datacenters.too_far").withStyle(ChatFormatting.RED);
         } else {
             suffix = Component.translatable("port.create_datacenters.click").withStyle(ChatFormatting.GREEN);
@@ -205,13 +210,14 @@ public final class PortHighlightRenderer {
         return false;
     }
 
-    private static boolean tooFar(NetworkEndpoint a, NetworkEndpoint b, boolean lan, boolean fiber, boolean power) {
-        if (fiber) return NetworkHelper.tooFarFiber(a, b);
-        return NetworkHelper.tooFar(a, b);
+    private static boolean tooFar(NetworkEndpoint a, NetworkEndpoint b, boolean lan, boolean fiber, boolean power,
+                                  List<BlockPos> via) {
+        if (!lan) return false; // fiber and power cables have no length limit
+        return NetworkHelper.lanRouteTooFar(a, b, via);
     }
 
     private static List<Marker> scan(Level level, BlockPos center, boolean lan, boolean fiber, boolean power,
-                                     @Nullable NetworkEndpoint pending) {
+                                     @Nullable NetworkEndpoint pending, List<BlockPos> via) {
         List<Marker> out = new ArrayList<>();
         int r = fiber ? 28 : 16;
         int ry = fiber ? 10 : 8;
@@ -227,18 +233,18 @@ public final class PortHighlightRenderer {
                         if (state.getValue(ServerRackBlock.HALF) != DoubleBlockHalf.LOWER) continue;
                         BlockPos rackPos = pos.immutable();
                         for (int p = 0; p < RackLayout.SWITCH_PORT_COUNT; p++) {
-                            add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, pending);
+                            add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, pending, via);
                         }
                         ServerRackBlockEntity rack = ServerRackBlock.getRack(level, rackPos);
                         if (rack != null) {
                             for (int slot = 0; slot < RackLayout.SLOT_COUNT; slot++) {
                                 if (!rack.getServer(slot).isEmpty()) {
-                                    add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, pending);
+                                    add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, pending, via);
                                 }
                                 if (!rack.getSwitch(slot).isEmpty()) {
                                     for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
                                         add(out, level, new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, rackPos,
-                                                RackLayout.plainSwitchPort(slot, p)), lan, fiber, power, pending);
+                                                RackLayout.plainSwitchPort(slot, p)), lan, fiber, power, pending, via);
                                     }
                                 }
                                 for (int sub = 0; sub < RackLayout.RACK_DEVICES_PER_SLOT; sub++) {
@@ -248,27 +254,27 @@ public final class PortHighlightRenderer {
                                     Kind fiberKind = RackDevices.fiberKind(kind);
                                     for (int fp = 0; fp < RackLayout.RACK_DEVICE_FIBER_PORTS; fp++) {
                                         add(out, level, new NetworkEndpoint(fiberKind, rackPos,
-                                                RackDevices.encodeFiberPort(idx, fp)), lan, fiber, power, pending);
+                                                RackDevices.encodeFiberPort(idx, fp)), lan, fiber, power, pending, via);
                                     }
                                 }
                             }
                         }
                     } else if (state.getBlock() instanceof RouterBlock) {
                         BlockPos p = pos.immutable();
-                        add(out, level, new NetworkEndpoint(Kind.ROUTER_WAN, p, 0), lan, fiber, power, pending);
+                        add(out, level, new NetworkEndpoint(Kind.ROUTER_WAN, p, 0), lan, fiber, power, pending, via);
                         for (int port = 0; port < RouterBlock.PORT_COUNT; port++) {
-                            add(out, level, new NetworkEndpoint(Kind.ROUTER_PORT, p, port), lan, fiber, power, pending);
+                            add(out, level, new NetworkEndpoint(Kind.ROUTER_PORT, p, port), lan, fiber, power, pending, via);
                         }
                     } else if (state.getBlock() instanceof OntBlock) {
                         BlockPos p = pos.immutable();
-                        add(out, level, new NetworkEndpoint(Kind.ONT_LAN, p, 0), lan, fiber, power, pending);
-                        add(out, level, new NetworkEndpoint(Kind.ONT_FIBER, p, 0), lan, fiber, power, pending);
+                        add(out, level, new NetworkEndpoint(Kind.ONT_LAN, p, 0), lan, fiber, power, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.ONT_FIBER, p, 0), lan, fiber, power, pending, via);
                     } else if (state.getBlock() instanceof LaptopBlock) {
-                        add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, pending);
+                        add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, pending, via);
                     } else if (state.getBlock() instanceof ServerBlock && state.getValue(ServerBlock.CLOSED)) {
-                        add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, pending);
+                        add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, pending, via);
                     } else if (state.getBlock() instanceof PowerGeneratorBlock) {
-                        add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, pending);
+                        add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, pending, via);
                     }
                 }
             }
@@ -277,10 +283,10 @@ public final class PortHighlightRenderer {
     }
 
     private static void add(List<Marker> out, Level level, NetworkEndpoint ep, boolean lan, boolean fiber,
-                            boolean power, @Nullable NetworkEndpoint pending) {
+                            boolean power, @Nullable NetworkEndpoint pending, List<BlockPos> via) {
         if (!isCompatible(ep, lan, fiber, power, pending)) return;
         if (ClientNetwork.isLinked(ep)) return;
-        if (pending != null && tooFar(pending, ep, lan, fiber, power)) return;
+        if (pending != null && tooFar(pending, ep, lan, fiber, power, via)) return;
         Vec3 anchor = CableRenderer.anchor(level, ep);
         if (anchor != null) out.add(new Marker(ep, anchor));
     }

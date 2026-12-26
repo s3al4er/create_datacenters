@@ -77,7 +77,7 @@ public class LanCableItem extends Item {
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }
-        if (NetworkHelper.tooFar(pending, target)) {
+        if (NetworkHelper.lanRouteTooFar(pending, target, via)) {
             NetworkHelper.error(player, "message.create_datacenters.lan_too_far");
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;

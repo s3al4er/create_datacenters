@@ -35,9 +35,8 @@ import java.util.List;
 public final class NetworkHelper {
     private NetworkHelper() {}
 
-    public static final int MAX_LINK_DISTANCE = 16;
-    public static final int MAX_FIBER_DISTANCE = 64;
-    public static final int MAX_HOLDERS_PER_CABLE = 32;
+    /** LAN cable segment limit in blocks; each cable holder starts a new segment with a fresh limit. */
+    public static final int MAX_LAN_SEGMENT_DISTANCE = 100;
     private static final String PENDING_TAG = "PendingLink";
     private static final String PENDING_VIA_TAG = "PendingVia";
 
@@ -106,7 +105,6 @@ public final class NetworkHelper {
     @Nullable
     public static String addPendingWaypoint(ItemStack stack, BlockPos pos) {
         List<BlockPos> current = new ArrayList<>(getPendingWaypoints(stack));
-        if (current.size() >= MAX_HOLDERS_PER_CABLE) return "message.create_datacenters.holder_limit";
         BlockPos immutable = pos.immutable();
         if (!current.isEmpty() && current.get(current.size() - 1).equals(immutable)) {
             return "message.create_datacenters.holder_duplicate";
@@ -225,12 +223,25 @@ public final class NetworkHelper {
         return true;
     }
 
+    /** Direct LAN distance check (no holders): max 100 blocks. */
     public static boolean tooFar(NetworkEndpoint a, NetworkEndpoint b) {
-        return a.pos().distSqr(b.pos()) > (double) MAX_LINK_DISTANCE * MAX_LINK_DISTANCE;
+        return a.pos().distSqr(b.pos()) > (double) MAX_LAN_SEGMENT_DISTANCE * MAX_LAN_SEGMENT_DISTANCE;
     }
 
-    public static boolean tooFarFiber(NetworkEndpoint a, NetworkEndpoint b) {
-        return a.pos().distSqr(b.pos()) > (double) MAX_FIBER_DISTANCE * MAX_FIBER_DISTANCE;
+    /**
+     * LAN route check: each holder starts a new cable segment, so port -> holder, holder -> holder
+     * and last holder -> port are each independently limited to 100 blocks. The total route length
+     * and the number of holders are unlimited.
+     */
+    public static boolean lanRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
+        if (via == null || via.isEmpty()) return tooFar(a, b);
+        double maxSq = (double) MAX_LAN_SEGMENT_DISTANCE * MAX_LAN_SEGMENT_DISTANCE;
+        BlockPos prev = a.pos();
+        for (BlockPos p : via) {
+            if (prev.distSqr(p) > maxSq) return true;
+            prev = p;
+        }
+        return prev.distSqr(b.pos()) > maxSq;
     }
 
     /** True when the kind is a fiber port (connected with the fiber optic cable). */

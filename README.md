@@ -5,7 +5,7 @@ modular servers assembled from real components, an ISP/BGP network simulation an
 server-side Linux-like terminal with persistent per-device filesystems and full Python 3 and Lua 5.2
 interpreters.
 
-Current version: **0.1.1**.
+Current version: **0.1.2**.
 
 ## Features
 
@@ -66,8 +66,10 @@ Current version: **0.1.1**.
   can delete it and free the ASN/prefix; attempts by other players are rejected. Legacy entries
   without an owner can only be removed by a server operator.
 - **Cable holders & cutters** — cable holders route cables through waypoints (works for LAN,
-  fiber and power cables); cable cutters (RMB on a visible cable or port) remove a cable and return
-  it as an item.
+  fiber and power cables) with no limit on the number of holders. Only LAN cables have a length
+  limit: at most 100 blocks per segment, and each holder starts a new segment with a fresh 100-block
+  limit. Fiber and power cables have no length limit. Cable cutters (RMB on a visible cable or port)
+  remove a cable and return it as an item.
 - **SSH reachability without distance limits** — SSH works over the simulated network only:
   same-LAN access through a cabled router/switch chain, or public IP + WAN port forward targeting
   LAN port 22. Within the same provider ASN no BGP route is required; between different ASNs a BGP
@@ -93,7 +95,7 @@ Create kinetic blocks to power server racks.
 
 ```bash
 ./gradlew build
-# output: build/libs/create_datacenters-0.1.1.jar
+# output: build/libs/create_datacenters-0.1.2.jar
 ```
 
 Development runs (Create 6.0.10, Flywheel, Ponder, Vanillin and Registrate from `libs/dev` are

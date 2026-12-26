@@ -76,11 +76,6 @@ public class FiberCableItem extends Item {
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }
-        if (NetworkHelper.tooFarFiber(pending, target)) {
-            NetworkHelper.error(player, "message.create_datacenters.fiber_too_far");
-            NetworkHelper.playFail(level, pos);
-            return InteractionResult.SUCCESS;
-        }
         net.add(pending, target, via);
         NetworkData.broadcast(level);
         NetworkHelper.message(player, "message.create_datacenters.fiber_connected", pending.describe(), target.describe());
