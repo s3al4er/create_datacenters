@@ -335,6 +335,7 @@ public final class DcosServerSessions {
                 @Override public void logout() { handleLogout(); }
                 @Override public List<String> history() { return history; }
                 @Override public boolean hasInternet() { return screenHasInternet(); }
+                @Override public DcosShell.NetConfig netConfig() { return screenNetConfig(); }
                 @Override public boolean hasRealInternet() { return screenHasRealInternet(); }
                 @Override public void requestSsh(String user, String host, int port) { beginSsh(user, host, port); }
                 @Override public HardwareProfile hardware() { return Screen.this.hardware; }
@@ -605,6 +606,21 @@ public final class DcosServerSessions {
             if (content == null) content = "";
             editor = new EditorState(this, absPath, content);
             session.markDirty();
+        }
+
+        DcosShell.NetConfig screenNetConfig() {
+            try {
+                NetworkData net = NetworkData.get(session.level);
+                NetworkEndpoint ep = serverScreen && serverPos != null
+                        ? new NetworkEndpoint(NetworkEndpoint.Kind.SERVER, serverPos, serverSlot)
+                        : new NetworkEndpoint(NetworkEndpoint.Kind.LAPTOP, session.laptopPos, 0);
+                NetworkEngine.IpConfig cfg = NetworkEngine.ipConfigForEndpoint(session.level, net, ep);
+                if (cfg == null) return null;
+                return new DcosShell.NetConfig(cfg.ipv4(), cfg.prefix(), cfg.cidr(),
+                        cfg.gateway(), cfg.network(), cfg.broadcast(), cfg.netmask());
+            } catch (Throwable t) {
+                return null;
+            }
         }
 
         boolean screenHasInternet() {

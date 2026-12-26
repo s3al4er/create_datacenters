@@ -1,5 +1,6 @@
 package com.createdatacenters.client;
 
+import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.network.CableHolderBlock;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
@@ -65,6 +66,14 @@ public final class CableObstacles {
             {3.2f, 0, 4.0f, 12.8f, 2.6f, 12.4f}
     };
 
+    /**
+     * Laptop obstacle envelope is fixed and independent of the lid OPEN state: the route must never
+     * change (and the cable must never jump) when the player opens or closes the lid.
+     */
+    private static final float[][] LAPTOP_BOXES = {
+            {2.0f, 0f, 3.3f, 14.0f, 10.2f, 13.9f}
+    };
+
     private static final float[][] GENERATOR_BOXES = {
             {1.5f, 0, 2.5f, 14.5f, 1.6f, 13.5f},      // skid
             {2.8f, 1.6f, 3.8f, 13.2f, 10.4f, 12.2f},  // housing
@@ -77,55 +86,97 @@ public final class CableObstacles {
     };
 
     public static List<AABB> collect(Level level, Vec3 a, Vec3 b) {
-        double minX = Math.floor(Math.min(a.x, b.x) - MARGIN);
-        double minY = Math.floor(Math.min(a.y, b.y) - MARGIN);
-        double minZ = Math.floor(Math.min(a.z, b.z) - MARGIN);
-        double maxX = Math.floor(Math.max(a.x, b.x) + MARGIN);
-        double maxY = Math.floor(Math.max(a.y, b.y) + MARGIN);
-        double maxZ = Math.floor(Math.max(a.z, b.z) + MARGIN);
-
+        // Scan only the capsule/corridor around the straight cable segment instead of the entire
+        // axis-aligned bounding box between the endpoints. A long diagonal cable used to scan
+        // millions of blocks (O(dx*dy*dz)); the corridor is O(length * radius^2).
         List<AABB> out = new ArrayList<>();
-        for (int x = (int) minX; x <= (int) maxX; x++) {
-            for (int y = (int) minY; y <= (int) maxY; y++) {
-                for (int z = (int) minZ; z <= (int) maxZ; z++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    if (!level.isLoaded(pos)) continue;
-                    BlockState state = level.getBlockState(pos);
-                    if (state.isAir()) continue;
-                    // Cable holders are clips the cable is routed through, never an obstacle.
-                    if (state.getBlock() instanceof CableHolderBlock) continue;
-                    if (state.getBlock() instanceof ServerRackBlock) {
-                        if (state.getValue(ServerRackBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER) {
-                            Direction facing = state.getValue(ServerRackBlock.FACING);
-                            addModelBoxes(out, pos, facing, RACK_BOXES);
-                        }
-                        continue;
-                    }
-                    if (state.getBlock() instanceof ServerBlock) {
-                        Direction facing = state.getValue(ServerBlock.FACING);
-                        addModelBoxes(out, pos, facing, SERVER_BOXES);
-                        if (state.getValue(ServerBlock.CLOSED)) addModelBoxes(out, pos, facing, SERVER_LID);
-                        continue;
-                    }
-                    if (state.getBlock() instanceof RouterBlock) {
-                        addModelBoxes(out, pos, state.getValue(RouterBlock.FACING), ROUTER_BOXES);
-                        continue;
-                    }
-                    if (state.getBlock() instanceof PowerGeneratorBlock) {
-                        addModelBoxes(out, pos, state.getValue(PowerGeneratorBlock.FACING), GENERATOR_BOXES);
-                        continue;
-                    }
-                    VoxelShape shape = state.getCollisionShape(level, pos, CollisionContext.empty());
-                    if (shape.isEmpty()) continue;
-                    for (AABB box : shape.toAabbs()) {
-                        out.add(new AABB(
-                                box.minX + pos.getX(), box.minY + pos.getY(), box.minZ + pos.getZ(),
-                                box.maxX + pos.getX(), box.maxY + pos.getY(), box.maxZ + pos.getZ()));
-                    }
+        double r = MARGIN + 1.0;
+        double r2 = r * r;
+        int x0 = (int) Math.floor(Math.min(a.x, b.x) - r);
+        int x1 = (int) Math.ceil(Math.max(a.x, b.x) + r);
+        int z0 = (int) Math.floor(Math.min(a.z, b.z) - r);
+        int z1 = (int) Math.ceil(Math.max(a.z, b.z) + r);
+        double dx = b.x - a.x;
+        double dz = b.z - a.z;
+        double len2 = dx * dx + dz * dz;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                double cx = x + 0.5;
+                double cz = z + 0.5;
+                double t0 = 0.0;
+                double t1 = 1.0;
+                if (len2 > 1e-9) {
+                    double fx = a.x - cx;
+                    double fz = a.z - cz;
+                    double qa = len2;
+                    double qb = 2.0 * (fx * dx + fz * dz);
+                    double qc = fx * fx + fz * fz - r2;
+                    double disc = qb * qb - 4.0 * qa * qc;
+                    if (disc < 0.0) continue;
+                    double sq = Math.sqrt(disc);
+                    double ta = (-qb - sq) / (2.0 * qa);
+                    double tb = (-qb + sq) / (2.0 * qa);
+                    t0 = Math.max(0.0, ta);
+                    t1 = Math.min(1.0, tb);
+                    if (t0 > t1) continue;
+                } else {
+                    double fx = a.x - cx;
+                    double fz = a.z - cz;
+                    if (fx * fx + fz * fz > r2) continue;
+                }
+                double y0 = a.y + (b.y - a.y) * t0;
+                double y1 = a.y + (b.y - a.y) * t1;
+                int ya = (int) Math.floor(Math.min(y0, y1) - MARGIN - 1.0);
+                int yb = (int) Math.ceil(Math.max(y0, y1) + MARGIN + 1.0);
+                for (int y = ya; y <= yb; y++) {
+                    pos.set(x, y, z);
+                    collectAt(level, pos, out);
                 }
             }
         }
         return out;
+    }
+
+    private static void collectAt(Level level, BlockPos pos, List<AABB> out) {
+        if (!level.isLoaded(pos)) return;
+        BlockState state = level.getBlockState(pos);
+        if (state.isAir()) return;
+        // Cable holders are clips the cable is routed through, never an obstacle.
+        if (state.getBlock() instanceof CableHolderBlock) return;
+        if (state.getBlock() instanceof ServerRackBlock) {
+            if (state.getValue(ServerRackBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER) {
+                Direction facing = state.getValue(ServerRackBlock.FACING);
+                addModelBoxes(out, pos, facing, RACK_BOXES);
+            }
+            return;
+        }
+        if (state.getBlock() instanceof ServerBlock) {
+            Direction facing = state.getValue(ServerBlock.FACING);
+            addModelBoxes(out, pos, facing, SERVER_BOXES);
+            if (state.getValue(ServerBlock.CLOSED)) addModelBoxes(out, pos, facing, SERVER_LID);
+            return;
+        }
+        if (state.getBlock() instanceof LaptopBlock) {
+            Direction facing = state.getValue(LaptopBlock.FACING);
+            addModelBoxes(out, pos, facing, LAPTOP_BOXES);
+            return;
+        }
+        if (state.getBlock() instanceof RouterBlock) {
+            addModelBoxes(out, pos, state.getValue(RouterBlock.FACING), ROUTER_BOXES);
+            return;
+        }
+        if (state.getBlock() instanceof PowerGeneratorBlock) {
+            addModelBoxes(out, pos, state.getValue(PowerGeneratorBlock.FACING), GENERATOR_BOXES);
+            return;
+        }
+        VoxelShape shape = state.getCollisionShape(level, pos, CollisionContext.empty());
+        if (shape.isEmpty()) return;
+        for (AABB box : shape.toAabbs()) {
+            out.add(new AABB(
+                    box.minX + pos.getX(), box.minY + pos.getY(), box.minZ + pos.getZ(),
+                    box.maxX + pos.getX(), box.maxY + pos.getY(), box.maxZ + pos.getZ()));
+        }
     }
 
     private static void addModelBoxes(List<AABB> out, BlockPos pos, Direction facing, float[][] boxes) {

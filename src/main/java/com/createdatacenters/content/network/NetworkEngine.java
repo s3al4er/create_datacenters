@@ -696,6 +696,45 @@ public final class NetworkEngine {
         return out;
     }
 
+    /** IPv4 configuration of a device on a CPE router LAN: the exact address shown in the Router GUI. */
+    public record IpConfig(String ipv4, int prefix, String cidr, String gateway, String network,
+                           String broadcast, String netmask) {}
+
+    /**
+     * Returns the DHCP address the router assigned to this exact device together with the router's
+     * LAN prefix/gateway. Uses the same sorted device table as {@link #routerLanDevices}, so
+     * {@code ip a}/{@code ifconfig} match the Router GUI and two laptops can never collide.
+     */
+    @Nullable
+    public static IpConfig ipConfigForEndpoint(Level level, NetworkData net, NetworkEndpoint endpoint) {
+        for (BlockPos routerPos : routersForEndpoint(net, endpoint)) {
+            LanDevice device = null;
+            for (LanDevice d : routerLanDevices(level, net, routerPos)) {
+                if (d.endpoint().equals(endpoint)) {
+                    device = d;
+                    break;
+                }
+            }
+            if (device == null) continue;
+            String subnetText = level.getBlockEntity(routerPos) instanceof RouterBlockEntity be
+                    ? be.getLanSubnet() : "192.168.1.1/24";
+            Ipv4Util.Cidr subnet = Ipv4Util.parseCidr(subnetText);
+            int prefix = subnet != null ? subnet.prefix() : 24;
+            long mask = prefix <= 0 ? 0L : ((0xFFFFFFFFL << (32 - prefix)) & 0xFFFFFFFFL);
+            long ip = Ipv4Util.parseIp(device.ipv4());
+            long gateway = Ipv4Util.parseIp(subnetText.split("/", 2)[0]);
+            if (gateway < 0 && subnet != null) gateway = Ipv4Util.nthAddress(subnet, 0);
+            if (gateway < 0) gateway = (ip & mask) | 1L;
+            long network = subnet != null ? subnet.network() : (ip & mask);
+            long broadcast = subnet != null ? subnet.lastAddress() : (network | (~mask & 0xFFFFFFFFL));
+            return new IpConfig(
+                    device.ipv4(), prefix, device.ipv4() + "/" + prefix,
+                    Ipv4Util.formatIp(gateway), Ipv4Util.formatIp(network),
+                    Ipv4Util.formatIp(broadcast), Ipv4Util.formatIp(mask));
+        }
+        return null;
+    }
+
     private static void collectLanDevice(NetworkEndpoint ep, Set<NetworkEndpoint> found, Deque<SwitchDomain> domains,
                                          Set<SwitchDomain> visitedDomains) {
         if (ep.kind() == Kind.SERVER || ep.kind() == Kind.LAPTOP) {

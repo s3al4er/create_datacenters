@@ -45,6 +45,10 @@ import java.util.regex.PatternSyntaxException;
  * including simple pipelines (|) and redirections (&gt;, &gt;&gt;, &lt;).
  */
 public final class DcosShell {
+    /** IPv4 configuration assigned to this device by its CPE router LAN. */
+    public record NetConfig(String ipv4, int prefix, String cidr, String gateway, String network,
+                            String broadcast, String netmask) {}
+
     public interface Host {
         void print(String text);
 
@@ -57,6 +61,11 @@ public final class DcosShell {
         List<String> history();
 
         boolean hasInternet();
+
+        /** DHCP address + prefix/gateway from the connected router, or null when no LAN link. */
+        default NetConfig netConfig() {
+            return null;
+        }
 
         /** True when a Core Router with Internet transit is reachable (curl / DNS to the real network works). */
         default boolean hasRealInternet() {
@@ -638,9 +647,7 @@ public final class DcosShell {
             case "sync": return null;
             case "ifconfig": return cmdIfconfig();
             case "ip": return cmdIp(args);
-            case "route": return "Kernel IP routing table\nDestination     Gateway         Genmask         Flags Metric Ref    Use Iface\n"
-                    + "0.0.0.0         10.0.0.1        0.0.0.0         UG    0      0        0 eth0\n"
-                    + "10.0.0.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0";
+            case "route": return cmdRoute();
             case "netstat": return "Active Internet connections (only servers)\n"
                     + "Proto Recv-Q Send-Q Local Address           Foreign Address         State\n"
                     + "tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN";
@@ -2024,7 +2031,8 @@ public final class DcosShell {
     }
 
     private String cmdIfconfig() {
-        if (!host.hasInternet()) {
+        NetConfig cfg = host.netConfig();
+        if (cfg == null) {
             return "eth0      Link encap:Ethernet  HWaddr 02:DC:05:00:00:02\n"
                     + "          UP BROADCAST MULTICAST  MTU:1500  Metric:1\n"
                     + "          RX packets:0 errors:0 dropped:0 overruns:0 frame:0\n"
@@ -2035,7 +2043,7 @@ public final class DcosShell {
                     + "          UP LOOPBACK RUNNING  MTU:65536  Metric:1";
         }
         return "eth0      Link encap:Ethernet  HWaddr 02:DC:05:00:00:02\n"
-                + "          inet addr:192.168.1.101  Bcast:192.168.1.255  Mask:255.255.255.0\n"
+                + "          inet addr:" + cfg.ipv4() + "  Bcast:" + cfg.broadcast() + "  Mask:" + cfg.netmask() + "\n"
                 + "          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1\n"
                 + "          RX packets:128 errors:0 dropped:0 overruns:0 frame:0\n"
                 + "          TX packets:96 errors:0 dropped:0 overruns:0 carrier:0\n\n"
@@ -2044,34 +2052,48 @@ public final class DcosShell {
                 + "          UP LOOPBACK RUNNING  MTU:65536  Metric:1";
     }
 
+    private String cmdRoute() {
+        StringBuilder sb = new StringBuilder("Kernel IP routing table\n"
+                + "Destination     Gateway         Genmask         Flags Metric Ref    Use Iface\n");
+        NetConfig cfg = host.netConfig();
+        if (cfg != null) {
+            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s UG    0      0        0 eth0%n",
+                    "0.0.0.0", cfg.gateway(), "0.0.0.0"));
+            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s U     0      0        0 eth0",
+                    cfg.network(), "0.0.0.0", cfg.netmask()));
+        }
+        return sb.toString();
+    }
+
     private String cmdIp(List<String> args) {
         String sub = args.size() > 1 ? args.get(1) : "addr";
-        if (!host.hasInternet()) {
-            if (sub.equals("link") || sub.equals("l")) {
-                return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
-                        + "    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n"
-                        + "2: eth0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc pfifo_fast state DOWN\n"
-                        + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff";
-            }
-            return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
-                    + "    inet 127.0.0.1/8 scope host lo\n"
-                    + "2: eth0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc pfifo_fast state DOWN\n"
-                    + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff\n"
-                    + "    (no IPv4 address - connect LAN cable to a router with working ISP uplink)";
-        }
+        NetConfig cfg = host.netConfig();
+        boolean up = cfg != null;
+        String state = up ? "UP" : "DOWN";
+        String flags = up ? "BROADCAST,MULTICAST,UP,LOWER_UP" : "NO-CARRIER,BROADCAST,MULTICAST,UP";
         if (sub.equals("link") || sub.equals("l")) {
             return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
                     + "    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n"
-                    + "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP\n"
+                    + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state " + state + "\n"
                     + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff";
         }
         if (sub.equals("route") || sub.equals("r")) {
-            return "default via 10.0.0.1 dev eth0\n10.0.0.0/24 dev eth0 scope link src 10.0.0.2";
+            if (cfg == null) return "ip: RTNETLINK answers: Network is unreachable";
+            return "default via " + cfg.gateway() + " dev eth0\n"
+                    + cfg.network() + "/" + cfg.prefix() + " dev eth0 scope link src " + cfg.ipv4();
+        }
+        if (!up) {
+            return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
+                    + "    inet 127.0.0.1/8 scope host lo\n"
+                    + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state DOWN\n"
+                    + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff\n"
+                    + "    (no IPv4 address - connect LAN cable to a router)";
         }
         return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
                 + "    inet 127.0.0.1/8 scope host lo\n"
-                + "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP\n"
-                + "    inet 192.168.1.101/24 brd 192.168.1.255 scope global eth0";
+                + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state UP\n"
+                + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff\n"
+                + "    inet " + cfg.cidr() + " brd " + cfg.broadcast() + " scope global eth0";
     }
 
     private String cmdSsh(List<String> args) {
@@ -2127,12 +2149,14 @@ public final class DcosShell {
             return;
         }
         final String query = name;
+        NetConfig cfg = host.netConfig();
+        final String dns = cfg != null ? cfg.gateway() : "192.168.1.1";
         CompletableFuture.runAsync(() -> {
             String out;
             try {
                 InetAddress[] addresses = InetAddress.getAllByName(query);
                 StringBuilder sb = new StringBuilder();
-                sb.append("Server:    192.168.1.1\nAddress:   192.168.1.1:53\n\nName:      ").append(query);
+                sb.append("Server:    ").append(dns).append("\nAddress:   ").append(dns).append(":53\n\nName:      ").append(query);
                 for (InetAddress address : addresses) sb.append("\nAddress:   ").append(address.getHostAddress());
                 out = sb.toString();
             } catch (Exception e) {

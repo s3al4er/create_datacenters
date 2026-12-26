@@ -40,7 +40,8 @@ public final class CableRouter {
     private static final double GRAVITY_STEP = 0.0065;
     private static final double GRID_CELL = 0.25;
     private static final double GRID_MARGIN = 4.0;
-    private static final int MAX_GRID_CELLS = 400_000;
+    private static final int MAX_GRID_CELLS = 120_000;
+    private static final int MAX_GRID_EXPANSIONS = 60_000;
 
     /**
      * Computes a cable polyline in world coordinates from {@code start} (leaving along {@code startNormal})
@@ -236,7 +237,7 @@ public final class CableRouter {
             dimX = (int) Math.floor(spanX / cell) + 2;
             dimY = (int) Math.floor(spanY / cell) + 2;
             dimZ = (int) Math.floor(spanZ / cell) + 2;
-            if ((long) dimX * dimY * dimZ <= MAX_GRID_CELLS || cell >= 1.0) break;
+            if ((long) dimX * dimY * dimZ <= MAX_GRID_CELLS || cell >= 2.0) break;
             cell *= 1.12;
         }
         double ox = Math.floor(minX / cell) * cell;
@@ -281,7 +282,7 @@ public final class CableRouter {
                 found = true;
                 break;
             }
-            if (++expanded > 200_000) break;
+            if (++expanded > MAX_GRID_EXPANSIONS) break;
             int cz = cur.id % dimZ;
             int t = cur.id / dimZ;
             int cy = t % dimY;

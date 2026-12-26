@@ -19,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -72,6 +73,7 @@ public final class CableRenderer {
         if (pose == null) return;
 
         Vec3 cam = event.getCamera().getPosition();
+        Frustum frustum = event.getFrustum();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         boolean drewLan = false;
         boolean drewPower = false;
@@ -79,12 +81,16 @@ public final class CableRenderer {
         pose.pushPose();
         pose.translate(-cam.x, -cam.y, -cam.z);
         for (ClientNetwork.LinkView link : links) {
-            List<Vec3> path = CablePathCache.get(level, link);
+            CablePathCache.RoutedCable routed = CablePathCache.getRouted(level, link);
+            List<Vec3> path = routed.path();
             if (path == null || path.size() < 2) continue;
+            if (frustum != null && !routed.sections().isEmpty() && !anySectionVisible(frustum, routed.sections())) {
+                continue;
+            }
             boolean fiber = isFiber(link.a()) || isFiber(link.b());
             boolean power = isPower(link.a()) || isPower(link.b());
             VertexConsumer vc = buffers.getBuffer(fiber ? FIBER_RT : power ? POWER_RT : LAN_RT);
-            drawCable(level, vc, pose, path, OverlayTexture.NO_OVERLAY);
+            drawCable(level, vc, pose, path, frustum, routed.sections(), OverlayTexture.NO_OVERLAY);
             if (fiber) drewFiber = true;
             else if (power) drewPower = true;
             else drewLan = true;
@@ -93,6 +99,13 @@ public final class CableRenderer {
         if (drewLan) buffers.endBatch(LAN_RT);
         if (drewPower) buffers.endBatch(POWER_RT);
         if (drewFiber) buffers.endBatch(FIBER_RT);
+    }
+
+    private static boolean anySectionVisible(Frustum frustum, List<CablePathCache.Section> sections) {
+        for (CablePathCache.Section s : sections) {
+            if (frustum.isVisible(s.bounds())) return true;
+        }
+        return false;
     }
 
     private static boolean isPower(NetworkEndpoint e) {
@@ -260,17 +273,34 @@ public final class CableRenderer {
         return new Vec3(r[0], 0.0, r[1]);
     }
 
-    private static void drawCable(Level level, VertexConsumer vc, PoseStack pose, List<Vec3> path, int overlay) {
+    private static void drawCable(Level level, VertexConsumer vc, PoseStack pose, List<Vec3> path,
+                                  @Nullable Frustum frustum, List<CablePathCache.Section> sections, int overlay) {
         int count = path.size();
-        double total = 0;
+        if (count < 2) return;
+        double[] cum = new double[count];
         for (int i = 1; i < count; i++) {
             Vec3 p = path.get(i - 1);
             Vec3 q = path.get(i);
-            total += Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + (q.z - p.z) * (q.z - p.z));
+            cum[i] = cum[i - 1] + Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + (q.z - p.z) * (q.z - p.z));
         }
+        double total = cum[count - 1];
         if (total < 1e-6) return;
-        double cum = 0;
-        for (int i = 1; i < count; i++) {
+        int[] light = {0x00F000F0};
+        if (frustum == null || sections.isEmpty()) {
+            drawSegments(level, vc, pose, path, cum, total, 1, count - 1, light, overlay);
+        } else {
+            for (CablePathCache.Section s : sections) {
+                if (!frustum.isVisible(s.bounds())) continue;
+                int from = Math.max(1, s.from() + 1);
+                int to = Math.min(count - 1, s.to());
+                if (from <= to) drawSegments(level, vc, pose, path, cum, total, from, to, light, overlay);
+            }
+        }
+    }
+
+    private static void drawSegments(Level level, VertexConsumer vc, PoseStack pose, List<Vec3> path,
+                                     double[] cum, double total, int from, int to, int[] lightRef, int overlay) {
+        for (int i = from; i <= to; i++) {
             Vec3 p = path.get(i - 1);
             Vec3 q = path.get(i);
             double px = p.x, py = p.y, pz = p.z;
@@ -278,8 +308,13 @@ public final class CableRenderer {
             double tx = qx - px, ty = qy - py, tz = qz - pz;
             double len = Math.sqrt(tx * tx + ty * ty + tz * tz);
             if (len < 1e-8) continue;
-            BlockPos mid = BlockPos.containing((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, (p.z + q.z) * 0.5);
-            int light = level.isLoaded(mid) ? LevelRenderer.getLightColor(level, mid) : 0x00F000F0;
+            // Sampling light on every vertex of every long cable every frame is expensive; refresh
+            // the sample every 8 segments so the lighting still follows the route cheaply.
+            if ((i - 1) % 8 == 0) {
+                BlockPos mid = BlockPos.containing((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, (p.z + q.z) * 0.5);
+                lightRef[0] = level.isLoaded(mid) ? LevelRenderer.getLightColor(level, mid) : 0x00F000F0;
+            }
+            int light = lightRef[0];
             tx /= len;
             ty /= len;
             tz /= len;
@@ -312,9 +347,8 @@ public final class CableRenderer {
             double sox = sx * RADIUS, soy = sy * RADIUS, soz = sz * RADIUS;
             double uox = ux * RADIUS, uoy = uy * RADIUS, uoz = uz * RADIUS;
 
-            float v0 = (float) (cum / total);
-            cum += len;
-            float v1 = (float) (cum / total);
+            float v0 = (float) (cum[i - 1] / total);
+            float v1 = (float) (cum[i] / total);
 
             PoseStack.Pose last = pose.last();
             // ribbon 1: faces along up/down

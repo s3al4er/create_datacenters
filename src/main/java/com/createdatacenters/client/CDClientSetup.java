@@ -24,5 +24,6 @@ public final class CDClientSetup {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         DcosSessions.tick(Minecraft.getInstance());
+        CablePathCache.tick();
     }
 }
