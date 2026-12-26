@@ -1,0 +1,306 @@
+package com.createdatacenters.content.network;
+
+import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.rack.ServerRackBlock;
+import com.createdatacenters.content.rack.ServerRackBlockEntity;
+import com.createdatacenters.content.server.ServerBlock;
+import com.createdatacenters.content.network.NetworkEndpoint.Kind;
+import com.createdatacenters.util.RackLayout;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Shared logic for cable endpoints, link validation and messages. */
+public final class NetworkHelper {
+    private NetworkHelper() {}
+
+    public static final int MAX_LINK_DISTANCE = 16;
+    public static final int MAX_FIBER_DISTANCE = 64;
+    public static final int MAX_HOLDERS_PER_CABLE = 32;
+    private static final String PENDING_TAG = "PendingLink";
+    private static final String PENDING_VIA_TAG = "PendingVia";
+
+    public static boolean isNetworkCable(ItemStack stack) {
+        return stack.getItem() instanceof LanCableItem || stack.getItem() instanceof PowerCableItem
+                || stack.getItem() instanceof FiberCableItem;
+    }
+
+    // --- pending endpoint stored on the cable item ---------------------------------------------
+
+    @Nullable
+    public static NetworkEndpoint getPending(ItemStack stack) {
+        CustomData custom = stack.get(DataComponents.CUSTOM_DATA);
+        if (custom == null) return null;
+        CompoundTag root = custom.copyTag();
+        if (!root.contains(PENDING_TAG, Tag.TAG_COMPOUND)) return null;
+        return NetworkEndpoint.load(root.getCompound(PENDING_TAG));
+    }
+
+    public static void setPending(ItemStack stack, @Nullable NetworkEndpoint endpoint) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, root -> {
+            if (endpoint == null) {
+                root.remove(PENDING_TAG);
+                root.remove(PENDING_VIA_TAG);
+            } else {
+                root.put(PENDING_TAG, endpoint.save());
+                root.remove(PENDING_VIA_TAG);
+            }
+        });
+    }
+
+    /** Cable-holder waypoints collected so far while laying this cable (in click order). */
+    public static List<BlockPos> getPendingWaypoints(ItemStack stack) {
+        CustomData custom = stack.get(DataComponents.CUSTOM_DATA);
+        if (custom == null) return List.of();
+        CompoundTag root = custom.copyTag();
+        if (!root.contains(PENDING_VIA_TAG, Tag.TAG_LIST)) return List.of();
+        ListTag list = root.getList(PENDING_VIA_TAG, Tag.TAG_COMPOUND);
+        List<BlockPos> out = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag c = list.getCompound(i);
+            out.add(new BlockPos(c.getInt("x"), c.getInt("y"), c.getInt("z")));
+        }
+        return out;
+    }
+
+    private static void setPendingWaypoints(ItemStack stack, List<BlockPos> waypoints) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, root -> {
+            if (waypoints.isEmpty()) {
+                root.remove(PENDING_VIA_TAG);
+            } else {
+                ListTag list = new ListTag();
+                for (BlockPos pos : waypoints) {
+                    CompoundTag c = new CompoundTag();
+                    c.putInt("x", pos.getX());
+                    c.putInt("y", pos.getY());
+                    c.putInt("z", pos.getZ());
+                    list.add(c);
+                }
+                root.put(PENDING_VIA_TAG, list);
+            }
+        });
+    }
+
+    /** Adds a holder waypoint to the pending cable route. Returns null on success or an error key. */
+    @Nullable
+    public static String addPendingWaypoint(ItemStack stack, BlockPos pos) {
+        List<BlockPos> current = new ArrayList<>(getPendingWaypoints(stack));
+        if (current.size() >= MAX_HOLDERS_PER_CABLE) return "message.create_datacenters.holder_limit";
+        BlockPos immutable = pos.immutable();
+        if (!current.isEmpty() && current.get(current.size() - 1).equals(immutable)) {
+            return "message.create_datacenters.holder_duplicate";
+        }
+        if (current.contains(immutable)) return "message.create_datacenters.holder_duplicate";
+        current.add(immutable);
+        setPendingWaypoints(stack, current);
+        return null;
+    }
+
+    /** Handles a click on a cable holder while holding a network cable; returns true when handled. */
+    public static boolean tryHolderClick(Level level, Player player, ItemStack stack, BlockState state, BlockPos pos) {
+        if (!(state.getBlock() instanceof CableHolderBlock)) return false;
+        if (getPending(stack) == null) {
+            error(player, "message.create_datacenters.holder_need_port");
+            return true;
+        }
+        String err = addPendingWaypoint(stack, pos);
+        if (err != null) {
+            error(player, err);
+            return true;
+        }
+        message(player, "message.create_datacenters.holder_added", getPendingWaypoints(stack).size());
+        playClick(level, pos);
+        return true;
+    }
+
+    // --- resolving what the player clicked ------------------------------------------------------
+
+    /**
+     * Turns a click into a LAN endpoint: router port (back face), rack switch port (rear top) or the LAN port of a
+     * server (mounted in a rack slot or placed standalone).
+     */
+    @Nullable
+    public static NetworkEndpoint resolveLanEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
+        BlockKind kind = kindOf(state);
+        switch (kind) {
+            case ROUTER -> {
+                Direction facing = state.getValue(RouterBlock.FACING);
+                if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+                float[] m = RackLayout.toModelPx(pos, hitLocation, facing);
+                if (m[0] < RackLayout.ROUTER_PORT_X0_PX - 0.65f) {
+                    return new NetworkEndpoint(Kind.ROUTER_WAN, pos, 0);
+                }
+                int port = Mth.clamp(Math.round((m[0] - RackLayout.ROUTER_PORT_X0_PX) / RackLayout.ROUTER_PORT_STEP_PX), 0, RouterBlock.PORT_COUNT - 1);
+                return new NetworkEndpoint(Kind.ROUTER_PORT, pos, port);
+            }
+            case RACK -> {
+                BlockPos lowerPos = ServerRackBlock.lowerPos(state, pos);
+                BlockState lowerState = level.getBlockState(lowerPos);
+                if (!(lowerState.getBlock() instanceof ServerRackBlock)) return null;
+                Direction facing = lowerState.getValue(ServerRackBlock.FACING);
+                if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+                float[] m = RackLayout.toModelPx(lowerPos, hitLocation, facing);
+                if (m[1] >= RackLayout.SWITCH_PORT_Y_MIN_PX) {
+                    return new NetworkEndpoint(Kind.SWITCH_PORT, lowerPos, RackLayout.switchPortAt(m[0]));
+                }
+                int slot = RackLayout.slotAt(m[1] / 16.0);
+                ServerRackBlockEntity rack = ServerRackBlock.getRack(level, lowerPos);
+                if (rack == null) return null;
+                float localY = m[1] - RackLayout.slotBottomPx(slot);
+                if (!rack.getSwitch(slot).isEmpty() && localY >= RackLayout.PLAIN_SWITCH_TOP_OFFSET_PX) {
+                    int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
+                    return new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, lowerPos, RackLayout.plainSwitchPort(slot, port));
+                }
+                if (rack.getServer(slot).isEmpty()) return null;
+                return new NetworkEndpoint(Kind.SERVER, lowerPos, slot);
+            }
+            case SERVER -> {
+                if (!state.getValue(ServerBlock.CLOSED)) return null;
+                Direction facing = state.getValue(ServerBlock.FACING);
+                if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+                return new NetworkEndpoint(Kind.SERVER, pos, -1);
+            }
+            case LAPTOP -> {
+                return new NetworkEndpoint(Kind.LAPTOP, pos, 0);
+            }
+            case ONT -> {
+                Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
+                if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+                return new NetworkEndpoint(Kind.ONT_LAN, pos, 0);
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private enum BlockKind {ROUTER, RACK, SERVER, LAPTOP, ONT, OTHER}
+
+    private static BlockKind kindOf(BlockState state) {
+        if (state.getBlock() instanceof RouterBlock) return BlockKind.ROUTER;
+        if (state.getBlock() instanceof ServerRackBlock) return BlockKind.RACK;
+        if (state.getBlock() instanceof ServerBlock) return BlockKind.SERVER;
+        if (state.getBlock() instanceof LaptopBlock) return BlockKind.LAPTOP;
+        if (state.getBlock() instanceof com.createdatacenters.content.isp.OntBlock) return BlockKind.ONT;
+        return BlockKind.OTHER;
+    }
+
+    /** Which link types are valid with a LAN (Ethernet) cable. */
+    public static boolean canLinkLan(NetworkEndpoint a, NetworkEndpoint b) {
+        Kind ka = a.kind();
+        Kind kb = b.kind();
+        boolean switchKindA = ka == Kind.SWITCH_PORT || ka == Kind.PLAIN_SWITCH_PORT;
+        boolean switchKindB = kb == Kind.SWITCH_PORT || kb == Kind.PLAIN_SWITCH_PORT;
+        boolean pair = (ka == Kind.ROUTER_PORT && (switchKindB || kb == Kind.SERVER || kb == Kind.LAPTOP))
+                || (kb == Kind.ROUTER_PORT && (switchKindA || ka == Kind.SERVER || ka == Kind.LAPTOP))
+                || (switchKindA && (kb == Kind.SERVER || kb == Kind.LAPTOP || switchKindB))
+                || (switchKindB && (ka == Kind.SERVER || ka == Kind.LAPTOP || switchKindA))
+                || (ka == Kind.ROUTER_WAN && kb == Kind.ONT_LAN)
+                || (kb == Kind.ROUTER_WAN && ka == Kind.ONT_LAN);
+        if (!pair) return false;
+        // the rack switches can only be patched to a server mounted in the same rack
+        if (switchKindA && kb == Kind.SERVER) return a.pos().equals(b.pos());
+        if (switchKindB && ka == Kind.SERVER) return b.pos().equals(a.pos());
+        return true;
+    }
+
+    public static boolean tooFar(NetworkEndpoint a, NetworkEndpoint b) {
+        return a.pos().distSqr(b.pos()) > (double) MAX_LINK_DISTANCE * MAX_LINK_DISTANCE;
+    }
+
+    public static boolean tooFarFiber(NetworkEndpoint a, NetworkEndpoint b) {
+        return a.pos().distSqr(b.pos()) > (double) MAX_FIBER_DISTANCE * MAX_FIBER_DISTANCE;
+    }
+
+    /** True when the kind is a fiber port (connected with the fiber optic cable). */
+    public static boolean isFiberKind(Kind kind) {
+        return kind == Kind.ONT_FIBER || kind == Kind.CORE_FIBER || kind == Kind.EDGE_FIBER || kind == Kind.OLT_FIBER;
+    }
+
+    /** Which link types are valid with a fiber optic cable: Core <-> Core (BGP peer), Core -> Edge -> OLT -> ONT. */
+    public static boolean canLinkFiber(NetworkEndpoint a, NetworkEndpoint b) {
+        Kind ka = a.kind();
+        Kind kb = b.kind();
+        if (a.equals(b)) return false;
+        if (ka == Kind.CORE_FIBER && kb == Kind.CORE_FIBER) {
+            // two different Core Routers (or two different device bays) establish an eBGP peering link
+            return !(a.pos().equals(b.pos())
+                    && RackDevices.deviceIndexFromPort(a.port()) == RackDevices.deviceIndexFromPort(b.port()));
+        }
+        return (ka == Kind.CORE_FIBER && kb == Kind.EDGE_FIBER)
+                || (ka == Kind.EDGE_FIBER && kb == Kind.CORE_FIBER)
+                || (ka == Kind.EDGE_FIBER && kb == Kind.OLT_FIBER)
+                || (ka == Kind.OLT_FIBER && kb == Kind.EDGE_FIBER)
+                || (ka == Kind.OLT_FIBER && kb == Kind.ONT_FIBER)
+                || (ka == Kind.ONT_FIBER && kb == Kind.OLT_FIBER);
+    }
+
+    /** Resolves a fiber port under the crosshair (rack-mounted Core/Edge/OLT or ONT block). */
+    @Nullable
+    public static NetworkEndpoint resolveFiberEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
+        if (state.getBlock() instanceof com.createdatacenters.content.isp.OntBlock ont) {
+            Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
+            if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+            return new NetworkEndpoint(Kind.ONT_FIBER, pos, 0);
+        }
+        if (!(state.getBlock() instanceof ServerRackBlock)) return null;
+        BlockPos lowerPos = ServerRackBlock.lowerPos(state, pos);
+        BlockState lowerState = level.getBlockState(lowerPos);
+        if (!(lowerState.getBlock() instanceof ServerRackBlock)) return null;
+        Direction facing = lowerState.getValue(ServerRackBlock.FACING);
+        if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+        float[] m = RackLayout.toModelPx(lowerPos, hitLocation, facing);
+        int slot = RackLayout.slotAt(m[1] / 16.0);
+        float localY = m[1] - RackLayout.slotBottomPx(slot);
+        float deviceZone = RackLayout.RACK_DEVICES_PER_SLOT * RackLayout.RACK_DEVICE_HEIGHT_PX;
+        if (localY < 0 || localY > deviceZone) return null;
+        int sub = Mth.clamp((int) Math.floor(localY / RackLayout.RACK_DEVICE_HEIGHT_PX), 0, RackLayout.RACK_DEVICES_PER_SLOT - 1);
+        ServerRackBlockEntity rack = ServerRackBlock.getRack(level, lowerPos);
+        if (rack == null) return null;
+        int deviceIndex = RackLayout.deviceIndex(slot, sub);
+        ItemStack device = rack.getDevice(deviceIndex);
+        RackDevices.DeviceKind deviceKind = RackDevices.kindOf(device);
+        if (deviceKind == null) return null;
+        int fiberPort = Mth.clamp(Math.round((m[0] - 5.0f) / 2.0f), 0, RackLayout.RACK_DEVICE_FIBER_PORTS - 1);
+        return new NetworkEndpoint(RackDevices.fiberKind(deviceKind), lowerPos, RackDevices.encodeFiberPort(deviceIndex, fiberPort));
+    }
+
+    // --- messages / sounds ---------------------------------------------------------------------
+
+    public static void message(Player player, String key, Object... args) {
+        player.displayClientMessage(Component.translatable(key, args), true);
+    }
+
+    public static void error(Player player, String key, Object... args) {
+        player.displayClientMessage(Component.translatable(key, args).withStyle(ChatFormatting.RED), true);
+    }
+
+    public static void playClick(Level level, BlockPos pos) {
+        level.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6f, 1.1f);
+    }
+
+    public static void playFail(Level level, BlockPos pos) {
+        level.playSound(null, pos, SoundEvents.DISPENSER_FAIL, SoundSource.BLOCKS, 0.6f, 1.2f);
+    }
+}

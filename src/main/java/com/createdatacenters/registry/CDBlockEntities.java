@@ -1,0 +1,43 @@
+package com.createdatacenters.registry;
+
+import com.createdatacenters.CreateDatacenters;
+import com.createdatacenters.content.network.CableRenderBlockEntity;
+import com.createdatacenters.content.network.RouterBlockEntity;
+import com.createdatacenters.content.rack.ServerRackBlockEntity;
+import com.createdatacenters.content.server.ServerBlockEntity;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+public final class CDBlockEntities {
+    private CDBlockEntities() {}
+
+    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateDatacenters.MOD_ID);
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ServerBlockEntity>> SERVER =
+            BLOCK_ENTITIES.register("server", () -> BlockEntityType.Builder
+                    .of(ServerBlockEntity::new, CDBlocks.SERVER.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ServerRackBlockEntity>> SERVER_RACK =
+            BLOCK_ENTITIES.register("server_rack", () -> BlockEntityType.Builder
+                    .of(ServerRackBlockEntity::new, CDBlocks.SERVER_RACK.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RouterBlockEntity>> ROUTER =
+            BLOCK_ENTITIES.register("router", () -> BlockEntityType.Builder
+                    .of(RouterBlockEntity::new, CDBlocks.ROUTER.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CableRenderBlockEntity>> CABLE_RENDER =
+            BLOCK_ENTITIES.register("cable_render", () -> BlockEntityType.Builder
+                    .of(CableRenderBlockEntity::new, CDBlocks.LAPTOP.get(), CDBlocks.ONT.get())
+                    .build(null));
+
+    public static void register(IEventBus modBus) {
+        BLOCK_ENTITIES.register(modBus);
+    }
+}

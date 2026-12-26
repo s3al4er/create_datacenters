@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+build/
+
+# Dev run directory (worlds, logs, eula)
+run/
+
+# Local toolchain / caches used during development
+.local/
+.refs/
+
+# IDE
+.idea/
+*.iml
+*.ipynb
+eclipse/

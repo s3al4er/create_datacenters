@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "create_datacenters:block/cable_holder_up"
+    },
+    "facing=down": {
+      "model": "create_datacenters:block/cable_holder_down"
+    },
+    "facing=north": {
+      "model": "create_datacenters:block/cable_holder_north"
+    },
+    "facing=south": {
+      "model": "create_datacenters:block/cable_holder_south"
+    },
+    "facing=east": {
+      "model": "create_datacenters:block/cable_holder_east"
+    },
+    "facing=west": {
+      "model": "create_datacenters:block/cable_holder_west"
+    }
+  }
+}

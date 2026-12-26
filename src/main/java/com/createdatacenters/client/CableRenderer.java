@@ -1,0 +1,320 @@
+package com.createdatacenters.client;
+
+import com.createdatacenters.CreateDatacenters;
+import com.createdatacenters.content.network.NetworkEndpoint;
+import com.createdatacenters.content.network.NetworkEndpoint.Kind;
+import com.createdatacenters.content.isp.OntBlock;
+import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.network.NetworkHelper;
+import com.createdatacenters.content.network.RouterBlock;
+import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.rack.ServerRackBlock;
+import com.createdatacenters.content.server.ServerBlock;
+import com.createdatacenters.util.CableRouter;
+import com.createdatacenters.util.RackLayout;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+
+import javax.annotation.Nullable;
+import java.util.List;
+
+/**
+ * Draws the physical cables (LAN and power) as thin sagging tubes between their two port anchors.
+ * Each cable is drawn by the block entity renderer of its owning rack / server, and only when that block
+ * entity is rendered. The polyline comes from {@link CablePathCache} (collision-aware routed cable), so
+ * cables leave ports perpendicularly and wrap around / drape over blocks instead of passing through them.
+ */
+@OnlyIn(Dist.CLIENT)
+public final class CableRenderer {
+    private CableRenderer() {}
+
+    private static final ResourceLocation LAN_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_lan.png");
+    private static final ResourceLocation POWER_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_power.png");
+    private static final ResourceLocation FIBER_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_fiber.png");
+    private static final RenderType LAN_RT = RenderType.entityCutoutNoCull(LAN_TEX);
+    private static final RenderType POWER_RT = RenderType.entityCutoutNoCull(POWER_TEX);
+    private static final RenderType FIBER_RT = RenderType.entityCutoutNoCull(FIBER_TEX);
+    private static final double RADIUS = CableRouter.TUBE_RADIUS;
+
+    public static void renderFor(BlockPos ownerPos, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+        List<ClientNetwork.LinkView> links = ClientNetwork.links();
+        if (links.isEmpty()) return;
+        Level level = Minecraft.getInstance().level;
+        if (level == null) return;
+
+        boolean drewLan = false;
+        boolean drewPower = false;
+        boolean drewFiber = false;
+        Vec3 origin = new Vec3(ownerPos.getX(), ownerPos.getY(), ownerPos.getZ());
+        for (ClientNetwork.LinkView link : links) {
+            if (!ownerPos.equals(link.ownerPos())) continue;
+            List<Vec3> path = CablePathCache.get(level, link);
+            if (path == null || path.size() < 2) continue;
+            boolean fiber = isFiber(link.a()) || isFiber(link.b());
+            boolean power = isPower(link.a()) || isPower(link.b());
+            VertexConsumer vc = buffers.getBuffer(fiber ? FIBER_RT : power ? POWER_RT : LAN_RT);
+            drawCable(vc, pose, path, origin, light, overlay);
+            if (fiber) drewFiber = true;
+            else if (power) drewPower = true;
+            else drewLan = true;
+        }
+        if (buffers instanceof MultiBufferSource.BufferSource source) {
+            if (drewLan) source.endBatch(LAN_RT);
+            if (drewPower) source.endBatch(POWER_RT);
+            if (drewFiber) source.endBatch(FIBER_RT);
+        }
+    }
+
+    private static boolean isPower(NetworkEndpoint e) {
+        return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER;
+    }
+
+    private static boolean isFiber(NetworkEndpoint e) {
+        return NetworkHelper.isFiberKind(e.kind());
+    }
+
+    /** World position where the cable plugs in (model pixel position rotated by the block's facing). */
+    @Nullable
+    static Vec3 anchor(Level level, NetworkEndpoint e) {
+        BlockPos pos = e.pos();
+        BlockState state = level.getBlockState(pos);
+        Direction facing = Direction.SOUTH;
+        float x;
+        float y;
+        float z;
+        switch (e.kind()) {
+            case ROUTER_PORT -> {
+                if (state.getBlock() instanceof RouterBlock) facing = state.getValue(RouterBlock.FACING);
+                x = RackLayout.ROUTER_PORT_X0_PX + RackLayout.ROUTER_PORT_STEP_PX * e.port();
+                y = 1.6f;
+                z = 4.0f;
+            }
+            case SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                x = RackLayout.SWITCH_PORT_X0_PX + RackLayout.SWITCH_PORT_STEP_PX * e.port();
+                y = RackLayout.SWITCH_ANCHOR_Y_PX;
+                z = 0.3f;
+            }
+            case SERVER -> {
+                if (state.getBlock() instanceof ServerRackBlock) {
+                    facing = state.getValue(ServerRackBlock.FACING);
+                    y = RackLayout.slotBottomPx(e.port()) + 1.25f;
+                } else if (state.getBlock() instanceof ServerBlock) {
+                    facing = state.getValue(ServerBlock.FACING);
+                    y = 1.25f;
+                } else {
+                    return null;
+                }
+                x = 8.94f;
+                z = 1.5f;
+            }
+            case GENERATOR -> {
+                if (state.getBlock() instanceof PowerGeneratorBlock) facing = state.getValue(PowerGeneratorBlock.FACING);
+                x = 8f;
+                y = 6.6f;
+                z = 16f;
+            }
+            case RACK_POWER -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                x = RackLayout.RACK_POWER_X_PX;
+                y = RackLayout.RACK_POWER_Y_PX;
+                z = RackLayout.RACK_POWER_Z_PX;
+            }
+            case ROUTER_WAN -> {
+                if (state.getBlock() instanceof RouterBlock) facing = state.getValue(RouterBlock.FACING);
+                x = RackLayout.ROUTER_WAN_X_PX;
+                y = RackLayout.ROUTER_WAN_Y_PX;
+                z = RackLayout.ROUTER_WAN_Z_PX;
+            }
+            case LAPTOP -> {
+                if (state.getBlock() instanceof LaptopBlock) facing = state.getValue(LaptopBlock.FACING);
+                x = RackLayout.LAPTOP_PORT_X_PX;
+                y = RackLayout.LAPTOP_PORT_Y_PX;
+                z = RackLayout.LAPTOP_PORT_Z_PX;
+            }
+            case ONT_FIBER, ONT_LAN -> {
+                if (state.getBlock() instanceof OntBlock) facing = state.getValue(OntBlock.FACING);
+                x = e.kind() == Kind.ONT_FIBER ? RackLayout.ONT_FIBER_X_PX : RackLayout.ONT_LAN_X_PX;
+                y = RackLayout.ONT_PORT_Y_PX;
+                z = RackLayout.ONT_PORT_Z_PX;
+            }
+            case CORE_FIBER, EDGE_FIBER, OLT_FIBER -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                int deviceIndex = RackDevices.deviceIndexFromPort(e.port());
+                int slot = RackLayout.deviceSlot(deviceIndex);
+                int sub = RackLayout.deviceSub(deviceIndex);
+                int fiberPort = RackDevices.fiberPortFromPort(e.port());
+                x = 5.0f + 2.0f * fiberPort;
+                y = RackLayout.rackDeviceBottomPx(slot, sub) + RackLayout.RACK_DEVICE_HEIGHT_PX * 0.5f;
+                z = 1.5f;
+            }
+            case PLAIN_SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                int slot = RackLayout.plainSwitchSlot(e.port());
+                int portIndex = RackLayout.plainSwitchPortIndex(e.port());
+                x = 3.5f + 1.25f * portIndex;
+                y = RackLayout.rackPlainSwitchBottomPx(slot) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5f;
+                z = 1.5f;
+            }
+            default -> {
+                return null;
+            }
+        }
+        float[] r = RackLayout.rotateXZ(x / 16f, z / 16f, facing);
+        return new Vec3(pos.getX() + r[0], pos.getY() + y / 16f, pos.getZ() + r[1]);
+    }
+
+    /** Outward direction (unit, horizontal) a cable leaves the port by. */
+    @Nullable
+    static Vec3 anchorNormal(Level level, NetworkEndpoint e) {
+        BlockPos pos = e.pos();
+        BlockState state = level.getBlockState(pos);
+        Direction facing = Direction.SOUTH;
+        float dx;
+        float dz;
+        switch (e.kind()) {
+            case ROUTER_PORT -> {
+                if (state.getBlock() instanceof RouterBlock) facing = state.getValue(RouterBlock.FACING);
+                dx = 0f;
+                dz = -1f; // LAN ports sit on the back face
+            }
+            case SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                dx = 0f;
+                dz = -1f; // rear switch head
+            }
+            case SERVER -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                else if (state.getBlock() instanceof ServerBlock) facing = state.getValue(ServerBlock.FACING);
+                else return null;
+                dx = 0f;
+                dz = -1f; // LAN port is on the rear panel
+            }
+            case GENERATOR -> {
+                if (state.getBlock() instanceof PowerGeneratorBlock) facing = state.getValue(PowerGeneratorBlock.FACING);
+                dx = 0f;
+                dz = 1f; // output sits on the shaft end of the front face
+            }
+            case RACK_POWER -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                dx = 0f;
+                dz = -1f; // inlet on the rear face of the top cap
+            }
+            case ROUTER_WAN -> {
+                if (state.getBlock() instanceof RouterBlock) facing = state.getValue(RouterBlock.FACING);
+                dx = 0f;
+                dz = -1f;
+            }
+            case LAPTOP -> {
+                if (state.getBlock() instanceof LaptopBlock) facing = state.getValue(LaptopBlock.FACING);
+                dx = 0f;
+                dz = -1f;
+            }
+            case ONT_FIBER, ONT_LAN -> {
+                if (state.getBlock() instanceof OntBlock) facing = state.getValue(OntBlock.FACING);
+                dx = 0f;
+                dz = -1f;
+            }
+            case CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
+                dx = 0f;
+                dz = -1f;
+            }
+            default -> {
+                return null;
+            }
+        }
+        float[] r = RackLayout.rotateDirXZ(dx, dz, facing);
+        return new Vec3(r[0], 0.0, r[1]);
+    }
+
+    private static void drawCable(VertexConsumer vc, PoseStack pose, List<Vec3> path, Vec3 origin, int light, int overlay) {
+        int count = path.size();
+        double total = 0;
+        for (int i = 1; i < count; i++) {
+            Vec3 p = path.get(i - 1);
+            Vec3 q = path.get(i);
+            total += Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + (q.z - p.z) * (q.z - p.z));
+        }
+        if (total < 1e-6) return;
+        double cum = 0;
+        for (int i = 1; i < count; i++) {
+            Vec3 p = path.get(i - 1);
+            Vec3 q = path.get(i);
+            double px = p.x - origin.x, py = p.y - origin.y, pz = p.z - origin.z;
+            double qx = q.x - origin.x, qy = q.y - origin.y, qz = q.z - origin.z;
+            double tx = qx - px, ty = qy - py, tz = qz - pz;
+            double len = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (len < 1e-8) continue;
+            tx /= len;
+            ty /= len;
+            tz /= len;
+
+            // side = tangent x up(0,1,0)
+            double sx = -tz, sy = 0.0, sz = tx;
+            double slen = Math.sqrt(sx * sx + sz * sz);
+            if (slen < 1e-4) {
+                sx = 1.0;
+                sy = 0.0;
+                sz = 0.0;
+            } else {
+                sx /= slen;
+                sz /= slen;
+            }
+            // up = tangent x side
+            double ux = ty * sz - tz * sy;
+            double uy = tz * sx - tx * sz;
+            double uz = tx * sy - ty * sx;
+            double ulen = Math.sqrt(ux * ux + uy * uy + uz * uz);
+            if (ulen > 1e-6) {
+                ux /= ulen;
+                uy /= ulen;
+                uz /= ulen;
+            } else {
+                ux = 0.0;
+                uy = 1.0;
+                uz = 0.0;
+            }
+            double sox = sx * RADIUS, soy = sy * RADIUS, soz = sz * RADIUS;
+            double uox = ux * RADIUS, uoy = uy * RADIUS, uoz = uz * RADIUS;
+
+            float v0 = (float) (cum / total);
+            cum += len;
+            float v1 = (float) (cum / total);
+
+            PoseStack.Pose last = pose.last();
+            // ribbon 1: faces along up/down
+            emit(last, vc, px - sox, py - soy, pz - soz, 0f, v0, ux, uy, uz, light, overlay);
+            emit(last, vc, px + sox, py + soy, pz + soz, 1f, v0, ux, uy, uz, light, overlay);
+            emit(last, vc, qx + sox, qy + soy, qz + soz, 1f, v1, ux, uy, uz, light, overlay);
+            emit(last, vc, qx - sox, qy - soy, qz - soz, 0f, v1, ux, uy, uz, light, overlay);
+            // ribbon 2: faces sideways -> reads as a round cable from any angle
+            emit(last, vc, px - uox, py - uoy, pz - uoz, 0f, v0, sx, sy, sz, light, overlay);
+            emit(last, vc, px + uox, py + uoy, pz + uoz, 1f, v0, sx, sy, sz, light, overlay);
+            emit(last, vc, qx + uox, qy + uoy, qz + uoz, 1f, v1, sx, sy, sz, light, overlay);
+            emit(last, vc, qx - uox, qy - uoy, qz - uoz, 0f, v1, sx, sy, sz, light, overlay);
+        }
+    }
+
+    private static void emit(PoseStack.Pose pose, VertexConsumer vc, double x, double y, double z, float u, float v,
+                             double nx, double ny, double nz, int light, int overlay) {
+        vc.addVertex(pose, (float) x, (float) y, (float) z)
+                .setColor(255, 255, 255, 255)
+                .setUv(u, v)
+                .setOverlay(overlay)
+                .setLight(light)
+                .setNormal(pose, (float) nx, (float) ny, (float) nz);
+    }
+}
