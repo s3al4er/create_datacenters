@@ -18,6 +18,6 @@ public class CableBlockRenderer<T extends BlockEntity> implements BlockEntityRen
 
     @Override
     public void render(T be, float partialTick, PoseStack pose, MultiBufferSource buffers, int packedLight, int packedOverlay) {
-        CableRenderer.renderFor(be.getBlockPos(), pose, buffers, packedLight, packedOverlay);
+        // Cables are drawn in a global world pass (CableRenderer.onRenderLevelStage).
     }
 }

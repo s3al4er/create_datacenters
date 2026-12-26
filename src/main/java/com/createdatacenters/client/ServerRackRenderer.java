@@ -113,8 +113,6 @@ public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEn
             source.endBatch(FRAME_RENDER_TYPE);
         }
 
-        // LAN / power cables owned by this rack (switch ports, rack power input, mounted servers)
-        CableRenderer.renderFor(be.getBlockPos(), pose, buffers, packedLight, packedOverlay);
     }
 
     private static void renderDoor(PoseStack pose, MultiBufferSource buffers, boolean open, Direction facing, int light, int overlay) {

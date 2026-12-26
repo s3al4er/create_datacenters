@@ -16,8 +16,10 @@ import com.createdatacenters.util.RackLayout;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -26,6 +28,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -37,6 +42,7 @@ import java.util.List;
  * cables leave ports perpendicularly and wrap around / drape over blocks instead of passing through them.
  */
 @OnlyIn(Dist.CLIENT)
+@EventBusSubscriber(modid = CreateDatacenters.MOD_ID, value = Dist.CLIENT)
 public final class CableRenderer {
     private CableRenderer() {}
 
@@ -48,33 +54,45 @@ public final class CableRenderer {
     private static final RenderType FIBER_RT = RenderType.entityCutoutNoCull(FIBER_TEX);
     private static final double RADIUS = CableRouter.TUBE_RADIUS;
 
-    public static void renderFor(BlockPos ownerPos, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+    /**
+     * Draws every synced cable in one global world pass. Cables used to be drawn from the block
+     * entity renderer of one endpoint, so an endpoint outside the view frustum / render distance
+     * made the whole (potentially very long) cable disappear. Rendering them here keeps the path
+     * visible no matter which endpoint is being looked at or how far the player walked along it.
+     */
+    @SubscribeEvent
+    public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        Minecraft mc = Minecraft.getInstance();
+        Level level = mc.level;
+        if (level == null || mc.player == null) return;
         List<ClientNetwork.LinkView> links = ClientNetwork.links();
         if (links.isEmpty()) return;
-        Level level = Minecraft.getInstance().level;
-        if (level == null) return;
+        PoseStack pose = event.getPoseStack();
+        if (pose == null) return;
 
+        Vec3 cam = event.getCamera().getPosition();
+        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         boolean drewLan = false;
         boolean drewPower = false;
         boolean drewFiber = false;
-        Vec3 origin = new Vec3(ownerPos.getX(), ownerPos.getY(), ownerPos.getZ());
+        pose.pushPose();
+        pose.translate(-cam.x, -cam.y, -cam.z);
         for (ClientNetwork.LinkView link : links) {
-            if (!ownerPos.equals(link.ownerPos())) continue;
             List<Vec3> path = CablePathCache.get(level, link);
             if (path == null || path.size() < 2) continue;
             boolean fiber = isFiber(link.a()) || isFiber(link.b());
             boolean power = isPower(link.a()) || isPower(link.b());
             VertexConsumer vc = buffers.getBuffer(fiber ? FIBER_RT : power ? POWER_RT : LAN_RT);
-            drawCable(vc, pose, path, origin, light, overlay);
+            drawCable(level, vc, pose, path, OverlayTexture.NO_OVERLAY);
             if (fiber) drewFiber = true;
             else if (power) drewPower = true;
             else drewLan = true;
         }
-        if (buffers instanceof MultiBufferSource.BufferSource source) {
-            if (drewLan) source.endBatch(LAN_RT);
-            if (drewPower) source.endBatch(POWER_RT);
-            if (drewFiber) source.endBatch(FIBER_RT);
-        }
+        pose.popPose();
+        if (drewLan) buffers.endBatch(LAN_RT);
+        if (drewPower) buffers.endBatch(POWER_RT);
+        if (drewFiber) buffers.endBatch(FIBER_RT);
     }
 
     private static boolean isPower(NetworkEndpoint e) {
@@ -114,8 +132,11 @@ public final class CableRenderer {
                 } else if (state.getBlock() instanceof ServerBlock) {
                     facing = state.getValue(ServerBlock.FACING);
                     y = 1.25f;
+                } else if (e.port() >= 0) {
+                    // Rack-mounted server in an unloaded chunk: keep the geometry stable.
+                    y = RackLayout.slotBottomPx(e.port()) + 1.25f;
                 } else {
-                    return null;
+                    y = 1.25f;
                 }
                 x = 8.94f;
                 z = 1.5f;
@@ -198,7 +219,6 @@ public final class CableRenderer {
             case SERVER -> {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
                 else if (state.getBlock() instanceof ServerBlock) facing = state.getValue(ServerBlock.FACING);
-                else return null;
                 dx = 0f;
                 dz = -1f; // LAN port is on the rear panel
             }
@@ -240,7 +260,7 @@ public final class CableRenderer {
         return new Vec3(r[0], 0.0, r[1]);
     }
 
-    private static void drawCable(VertexConsumer vc, PoseStack pose, List<Vec3> path, Vec3 origin, int light, int overlay) {
+    private static void drawCable(Level level, VertexConsumer vc, PoseStack pose, List<Vec3> path, int overlay) {
         int count = path.size();
         double total = 0;
         for (int i = 1; i < count; i++) {
@@ -253,11 +273,13 @@ public final class CableRenderer {
         for (int i = 1; i < count; i++) {
             Vec3 p = path.get(i - 1);
             Vec3 q = path.get(i);
-            double px = p.x - origin.x, py = p.y - origin.y, pz = p.z - origin.z;
-            double qx = q.x - origin.x, qy = q.y - origin.y, qz = q.z - origin.z;
+            double px = p.x, py = p.y, pz = p.z;
+            double qx = q.x, qy = q.y, qz = q.z;
             double tx = qx - px, ty = qy - py, tz = qz - pz;
             double len = Math.sqrt(tx * tx + ty * ty + tz * tz);
             if (len < 1e-8) continue;
+            BlockPos mid = BlockPos.containing((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, (p.z + q.z) * 0.5);
+            int light = level.isLoaded(mid) ? LevelRenderer.getLightColor(level, mid) : 0x00F000F0;
             tx /= len;
             ty /= len;
             tz /= len;

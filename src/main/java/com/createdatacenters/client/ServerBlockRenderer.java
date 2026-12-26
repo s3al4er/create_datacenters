@@ -45,8 +45,6 @@ public class ServerBlockRenderer implements BlockEntityRenderer<ServerBlockEntit
         if (!state.getValue(ServerBlock.CLOSED)) {
             renderParts(be, state, pose, buffers, packedLight, packedOverlay);
         }
-        // LAN / power cables plugged into this server
-        CableRenderer.renderFor(be.getBlockPos(), pose, buffers, packedLight, packedOverlay);
     }
 
     private void renderParts(ServerBlockEntity be, BlockState state, PoseStack pose, MultiBufferSource buffers, int packedLight, int packedOverlay) {
