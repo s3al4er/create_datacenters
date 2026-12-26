@@ -183,8 +183,8 @@ public final class NetworkHelper {
                 return new NetworkEndpoint(Kind.LAPTOP, pos, 0);
             }
             case ONT -> {
-                Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
-                if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+                // ONT is a tiny tabletop box: accept the click on any face so the highlighted
+                // port works regardless of whether the ray hits the model's top or front face.
                 return new NetworkEndpoint(Kind.ONT_LAN, pos, 0);
             }
             default -> {
@@ -270,9 +270,9 @@ public final class NetworkHelper {
     /** Resolves a fiber port under the crosshair (rack-mounted Core/Edge/OLT or ONT block). */
     @Nullable
     public static NetworkEndpoint resolveFiberEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
-        if (state.getBlock() instanceof com.createdatacenters.content.isp.OntBlock ont) {
-            Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
-            if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+        if (state.getBlock() instanceof com.createdatacenters.content.isp.OntBlock) {
+            // Clicking any face of the ONT (its model is a low flat box, so the ray usually hits
+            // the top face) must plug the fiber port shown by the green port highlight.
             return new NetworkEndpoint(Kind.ONT_FIBER, pos, 0);
         }
         if (!(state.getBlock() instanceof ServerRackBlock)) return null;
