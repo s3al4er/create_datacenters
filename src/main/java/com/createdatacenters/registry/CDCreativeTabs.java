@@ -28,6 +28,7 @@ public final class CDCreativeTabs {
                 }
                 output.accept(CDItems.ROUTER.get());
                 output.accept(CDItems.POWER_GENERATOR.get());
+                output.accept(CDItems.POWER_PANEL.get());
                 output.accept(CDItems.LAPTOP.get());
                 output.accept(CDItems.LAN_CABLE.get());
                 output.accept(CDItems.POWER_CABLE.get());
@@ -37,6 +38,7 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.ISP_EDGE_ROUTER.get());
                 output.accept(CDItems.ISP_OLT.get());
                 output.accept(CDItems.ETHERNET_SWITCH.get());
+                output.accept(CDItems.STANDALONE_SWITCH.get());
                 output.accept(CDItems.FIBER_CABLE.get());
                 output.accept(CDItems.CABLE_HOLDER.get());
                 output.accept(CDItems.CABLE_CUTTER.get());

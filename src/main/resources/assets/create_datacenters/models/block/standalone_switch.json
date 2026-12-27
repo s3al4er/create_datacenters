@@ -1,0 +1,147 @@
+{
+  "textures": {
+    "switch_ports": "create_datacenters:block/switch_ports",
+    "rack_device_body": "create_datacenters:block/rack_device_body",
+    "switch_top": "create_datacenters:block/switch_top",
+    "switch_front": "create_datacenters:block/switch_front",
+    "particle": "create_datacenters:block/rack_device_body"
+  },
+  "elements": [
+    {
+      "from": [
+        2.0,
+        0.0,
+        4.0
+      ],
+      "to": [
+        14.0,
+        4.0,
+        12.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#switch_top",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2.0,
+        0.3,
+        12.0
+      ],
+      "to": [
+        14.0,
+        3.7,
+        13.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#switch_ports",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#switch_top",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rack_device_body",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  ]
+}

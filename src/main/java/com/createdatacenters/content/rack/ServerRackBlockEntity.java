@@ -22,7 +22,7 @@ public class ServerRackBlockEntity extends BlockEntity {
     private final NonNullList<ItemStack> servers = NonNullList.withSize(RackLayout.SLOT_COUNT, ItemStack.EMPTY);
     private final NonNullList<ItemStack> devices = NonNullList.withSize(
             RackLayout.SLOT_COUNT * RackLayout.RACK_DEVICES_PER_SLOT, ItemStack.EMPTY);
-    private final NonNullList<ItemStack> switches = NonNullList.withSize(RackLayout.SLOT_COUNT, ItemStack.EMPTY);
+    private final NonNullList<ItemStack> switches = NonNullList.withSize(RackLayout.U_COUNT, ItemStack.EMPTY);
 
     public ServerRackBlockEntity(BlockPos pos, BlockState state) {
         super(CDBlockEntities.SERVER_RACK.get(), pos, state);
@@ -96,22 +96,38 @@ public class ServerRackBlockEntity extends BlockEntity {
         return removed;
     }
 
-    /** Free 1U plain-switch slot closest to {@code preferred}, or -1. */
+    /** Free 1U plain-switch unit closest to {@code preferred}, or -1. */
     public int findFreePlainSwitchSlot(int preferred) {
-        int count = servers.size();
-        int clamped = Math.max(0, Math.min(count - 1, preferred));
+        int clamped = Math.max(0, Math.min(switches.size() - 1, preferred));
         if (plainSwitchSlotFree(clamped)) return clamped;
-        for (int d = 1; d < count; d++) {
+        for (int d = 1; d < switches.size(); d++) {
             int up = clamped + d;
-            if (up < count && plainSwitchSlotFree(up)) return up;
+            if (up < switches.size() && plainSwitchSlotFree(up)) return up;
             int down = clamped - d;
             if (down >= 0 && plainSwitchSlotFree(down)) return down;
         }
         return -1;
     }
 
-    private boolean plainSwitchSlotFree(int slot) {
-        return servers.get(slot).isEmpty() && switches.get(slot).isEmpty();
+    private boolean plainSwitchSlotFree(int unit) {
+        if (switches.get(unit).isEmpty() == false) return false;
+        int serverSlot = unit / RackLayout.SERVER_U;
+        if (!servers.get(serverSlot).isEmpty()) return false;
+        return deviceUnitAt(unit) < 0;
+    }
+
+    /** Device index whose 2U footprint covers the given rack unit, or -1. */
+    private int deviceUnitAt(int unit) {
+        int slot = unit / RackLayout.SERVER_U;
+        int local = unit % RackLayout.SERVER_U;
+        for (int sub = 0; sub < RackLayout.RACK_DEVICES_PER_SLOT; sub++) {
+            int start = sub * RackLayout.RACK_DEVICE_U;
+            if (local >= start && local < start + RackLayout.RACK_DEVICE_U) {
+                int idx = RackLayout.deviceIndex(slot, sub);
+                if (!devices.get(idx).isEmpty()) return idx;
+            }
+        }
+        return -1;
     }
 
     /** Free 2U sub-slot in the given 7U slot closest to {@code preferred}, or -1. */
@@ -119,15 +135,24 @@ public class ServerRackBlockEntity extends BlockEntity {
         if (slot < 0 || slot >= RackLayout.SLOT_COUNT) return -1;
         if (!servers.get(slot).isEmpty()) return -1;
         int clamped = Math.max(0, Math.min(RackLayout.RACK_DEVICES_PER_SLOT - 1, preferred));
-        int idx = RackLayout.deviceIndex(slot, clamped);
-        if (devices.get(idx).isEmpty()) return clamped;
+        if (deviceSubslotFree(slot, clamped)) return clamped;
         for (int d = 1; d < RackLayout.RACK_DEVICES_PER_SLOT; d++) {
             int up = clamped + d;
-            if (up < RackLayout.RACK_DEVICES_PER_SLOT && devices.get(RackLayout.deviceIndex(slot, up)).isEmpty()) return up;
+            if (up < RackLayout.RACK_DEVICES_PER_SLOT && deviceSubslotFree(slot, up)) return up;
             int down = clamped - d;
-            if (down >= 0 && devices.get(RackLayout.deviceIndex(slot, down)).isEmpty()) return down;
+            if (down >= 0 && deviceSubslotFree(slot, down)) return down;
         }
         return -1;
+    }
+
+    private boolean deviceSubslotFree(int slot, int sub) {
+        int idx = RackLayout.deviceIndex(slot, sub);
+        if (!devices.get(idx).isEmpty()) return false;
+        int u0 = slot * RackLayout.SERVER_U + sub * RackLayout.RACK_DEVICE_U;
+        for (int du = 0; du < RackLayout.RACK_DEVICE_U; du++) {
+            if (u0 + du < switches.size() && !switches.get(u0 + du).isEmpty()) return false;
+        }
+        return true;
     }
 
     /** Free slot closest to {@code preferred}, or -1 if the rack is full. */
@@ -161,6 +186,10 @@ public class ServerRackBlockEntity extends BlockEntity {
     public boolean slotHasDevices(int slot) {
         for (int sub = 0; sub < RackLayout.RACK_DEVICES_PER_SLOT; sub++) {
             if (!devices.get(RackLayout.deviceIndex(slot, sub)).isEmpty()) return true;
+        }
+        int u0 = slot * RackLayout.SERVER_U;
+        for (int u = u0; u < u0 + RackLayout.SERVER_U && u < switches.size(); u++) {
+            if (!switches.get(u).isEmpty()) return true;
         }
         return false;
     }

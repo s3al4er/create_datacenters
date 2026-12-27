@@ -11,7 +11,8 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
     public enum Kind {
         ROUTER_PORT, SWITCH_PORT, SERVER, GENERATOR, RACK_POWER,
         ROUTER_WAN, LAPTOP, ONT_FIBER, ONT_LAN,
-        CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT
+        CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT,
+        PANEL_INPUT, PANEL_OUTPUT
     }
 
     public CompoundTag save() {
@@ -49,6 +50,9 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
             case EDGE_FIBER -> Component.translatable("endpoint.create_datacenters.edge_fiber");
             case OLT_FIBER -> Component.translatable("endpoint.create_datacenters.olt_fiber");
             case PLAIN_SWITCH_PORT -> Component.translatable("endpoint.create_datacenters.plain_switch", port % 8 + 1);
+            case STANDALONE_SWITCH_PORT -> Component.translatable("endpoint.create_datacenters.standalone_switch", port + 1);
+            case PANEL_INPUT -> Component.translatable("endpoint.create_datacenters.panel_input");
+            case PANEL_OUTPUT -> Component.translatable("endpoint.create_datacenters.panel_output", port + 1);
         };
     }
 

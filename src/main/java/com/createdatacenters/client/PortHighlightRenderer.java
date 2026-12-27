@@ -10,8 +10,10 @@ import com.createdatacenters.content.network.NetworkEndpoint;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
 import com.createdatacenters.content.network.NetworkHelper;
 import com.createdatacenters.content.network.PowerCableItem;
+import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlock;
@@ -136,10 +138,7 @@ public final class PortHighlightRenderer {
             return NetworkHelper.resolveFiberEndpoint(level, state, pos, hit.getDirection(), hit.getLocation());
         }
         if (power) {
-            if (state.getBlock() instanceof PowerGeneratorBlock) return new NetworkEndpoint(Kind.GENERATOR, pos, 0);
-            if (state.getBlock() instanceof ServerRackBlock) {
-                return new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
-            }
+            return NetworkHelper.resolvePowerEndpoint(level, state, pos, hit.getDirection(), hit.getLocation());
         }
         return null;
     }
@@ -177,6 +176,9 @@ public final class PortHighlightRenderer {
             case SWITCH_PORT -> Component.translatable("port.create_datacenters.switch", e.port() + 1);
             case PLAIN_SWITCH_PORT -> Component.translatable("port.create_datacenters.plain_switch",
                     RackLayout.plainSwitchPortIndex(e.port()) + 1);
+            case STANDALONE_SWITCH_PORT -> Component.translatable("port.create_datacenters.standalone_switch", e.port() + 1);
+            case PANEL_INPUT -> Component.translatable("port.create_datacenters.panel_input");
+            case PANEL_OUTPUT -> Component.translatable("port.create_datacenters.panel_output", e.port() + 1);
             case SERVER -> Component.translatable("port.create_datacenters.server");
             case LAPTOP -> Component.translatable("port.create_datacenters.laptop");
             case ONT_LAN -> Component.translatable("port.create_datacenters.ont_lan");
@@ -194,18 +196,17 @@ public final class PortHighlightRenderer {
             if (pending != null) return NetworkHelper.canLinkLan(pending, e);
             Kind k = e.kind();
             return k == Kind.ROUTER_PORT || k == Kind.ROUTER_WAN || k == Kind.SWITCH_PORT
-                    || k == Kind.PLAIN_SWITCH_PORT || k == Kind.SERVER || k == Kind.LAPTOP || k == Kind.ONT_LAN;
+                    || k == Kind.PLAIN_SWITCH_PORT || k == Kind.STANDALONE_SWITCH_PORT
+                    || k == Kind.SERVER || k == Kind.LAPTOP || k == Kind.ONT_LAN;
         }
         if (fiber) {
             if (pending != null) return NetworkHelper.canLinkFiber(pending, e);
             return NetworkHelper.isFiberKind(e.kind());
         }
         if (power) {
-            if (pending != null) {
-                return (pending.kind() == Kind.GENERATOR && e.kind() == Kind.RACK_POWER)
-                        || (pending.kind() == Kind.RACK_POWER && e.kind() == Kind.GENERATOR);
-            }
-            return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER;
+            if (pending != null) return NetworkHelper.canLinkPower(pending, e);
+            return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER
+                    || e.kind() == Kind.PANEL_INPUT || e.kind() == Kind.PANEL_OUTPUT;
         }
         return false;
     }
@@ -241,10 +242,12 @@ public final class PortHighlightRenderer {
                                 if (!rack.getServer(slot).isEmpty()) {
                                     add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, pending, via);
                                 }
-                                if (!rack.getSwitch(slot).isEmpty()) {
-                                    for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
-                                        add(out, level, new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, rackPos,
-                                                RackLayout.plainSwitchPort(slot, p)), lan, fiber, power, pending, via);
+                                for (int u = slot * RackLayout.SERVER_U; u < (slot + 1) * RackLayout.SERVER_U; u++) {
+                                    if (!rack.getSwitch(u).isEmpty()) {
+                                        for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
+                                            add(out, level, new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, rackPos,
+                                                    RackLayout.plainSwitchPort(u, p)), lan, fiber, power, pending, via);
+                                        }
                                     }
                                 }
                                 for (int sub = 0; sub < RackLayout.RACK_DEVICES_PER_SLOT; sub++) {
@@ -269,12 +272,23 @@ public final class PortHighlightRenderer {
                         BlockPos p = pos.immutable();
                         add(out, level, new NetworkEndpoint(Kind.ONT_LAN, p, 0), lan, fiber, power, pending, via);
                         add(out, level, new NetworkEndpoint(Kind.ONT_FIBER, p, 0), lan, fiber, power, pending, via);
+                    } else if (state.getBlock() instanceof StandaloneSwitchBlock) {
+                        BlockPos p = pos.immutable();
+                        for (int port = 0; port < RackLayout.PLAIN_SWITCH_PORTS; port++) {
+                            add(out, level, new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, p, port), lan, fiber, power, pending, via);
+                        }
                     } else if (state.getBlock() instanceof LaptopBlock) {
                         add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, pending, via);
                     } else if (state.getBlock() instanceof ServerBlock && state.getValue(ServerBlock.CLOSED)) {
                         add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, pending, via);
                     } else if (state.getBlock() instanceof PowerGeneratorBlock) {
                         add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, pending, via);
+                    } else if (state.getBlock() instanceof PowerPanelBlock) {
+                        BlockPos p = pos.immutable();
+                        add(out, level, new NetworkEndpoint(Kind.PANEL_INPUT, p, 0), lan, fiber, power, pending, via);
+                        for (int o = 0; o < PowerPanelBlock.OUTPUT_COUNT; o++) {
+                            add(out, level, new NetworkEndpoint(Kind.PANEL_OUTPUT, p, o), lan, fiber, power, pending, via);
+                        }
                     }
                 }
             }

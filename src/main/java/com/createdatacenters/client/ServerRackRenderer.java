@@ -89,13 +89,14 @@ public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEn
                 blockRenderer.getModelRenderer().renderModel(pose.last(), cutout, null, model, 1.0f, 1.0f, 1.0f, packedLight, packedOverlay);
                 pose.popPose();
             }
-            var switchStack = be.getSwitch(slot);
-            if (!switchStack.isEmpty()) {
+            for (int u = slot * RackLayout.SERVER_U; u < (slot + 1) * RackLayout.SERVER_U; u++) {
+                var switchStack = be.getSwitch(u);
+                if (switchStack.isEmpty()) continue;
                 anyServer = true;
                 BakedModel model = itemModels.getItemModel(switchStack);
                 if (model == null) model = itemModels.getModelManager().getMissingModel();
                 pose.pushPose();
-                double centerY = RackLayout.rackPlainSwitchBottomPx(slot) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5;
+                double centerY = RackLayout.rackPlainSwitchBottomPx(u) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5;
                 pose.translate(0.0, (centerY - 8.0) / 16.0, (RackLayout.PLAIN_SWITCH_CENTER_Z_PX - 8.0) / 16.0);
                 blockRenderer.getModelRenderer().renderModel(pose.last(), cutout, null, model, 1.0f, 1.0f, 1.0f, packedLight, packedOverlay);
                 pose.popPose();

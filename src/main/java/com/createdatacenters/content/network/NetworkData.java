@@ -226,6 +226,8 @@ public class NetworkData extends SavedData {
         NetworkEndpoint rack = new NetworkEndpoint(Kind.RACK_POWER, rackPos, 0);
         for (NetworkEndpoint partner : partnersOf(rack)) {
             if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.PANEL_OUTPUT
+                    && NetworkEngine.panelOutputActive(level, this, partner.pos(), partner.port())) return true;
         }
         return false;
     }

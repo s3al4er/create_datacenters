@@ -1,6 +1,8 @@
 package com.createdatacenters.content.network;
 
 import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
@@ -140,6 +142,13 @@ public final class NetworkHelper {
      */
     @Nullable
     public static NetworkEndpoint resolveLanEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
+        if (state.getBlock() instanceof StandaloneSwitchBlock) {
+            Direction facing = state.getValue(StandaloneSwitchBlock.FACING);
+            if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+            float[] m = RackLayout.toModelPx(pos, hitLocation, facing);
+            int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
+            return new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, pos, port);
+        }
         BlockKind kind = kindOf(state);
         switch (kind) {
             case ROUTER -> {
@@ -162,14 +171,17 @@ public final class NetworkHelper {
                 if (m[1] >= RackLayout.SWITCH_PORT_Y_MIN_PX) {
                     return new NetworkEndpoint(Kind.SWITCH_PORT, lowerPos, RackLayout.switchPortAt(m[0]));
                 }
-                int slot = RackLayout.slotAt(m[1] / 16.0);
                 ServerRackBlockEntity rack = ServerRackBlock.getRack(level, lowerPos);
                 if (rack == null) return null;
-                float localY = m[1] - RackLayout.slotBottomPx(slot);
-                if (!rack.getSwitch(slot).isEmpty() && localY >= RackLayout.PLAIN_SWITCH_TOP_OFFSET_PX) {
-                    int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
-                    return new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, lowerPos, RackLayout.plainSwitchPort(slot, port));
+                int unit = RackLayout.rackUnitAtPx(m[1]);
+                if (!rack.getSwitch(unit).isEmpty()) {
+                    float uBottom = RackLayout.rackPlainSwitchBottomPx(unit);
+                    if (m[1] >= uBottom && m[1] <= uBottom + RackLayout.PLAIN_SWITCH_HEIGHT_PX) {
+                        int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
+                        return new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, lowerPos, RackLayout.plainSwitchPort(unit, port));
+                    }
                 }
+                int slot = RackLayout.slotAt(m[1] / 16.0);
                 if (rack.getServer(slot).isEmpty()) return null;
                 return new NetworkEndpoint(Kind.SERVER, lowerPos, slot);
             }
@@ -208,8 +220,10 @@ public final class NetworkHelper {
     public static boolean canLinkLan(NetworkEndpoint a, NetworkEndpoint b) {
         Kind ka = a.kind();
         Kind kb = b.kind();
-        boolean switchKindA = ka == Kind.SWITCH_PORT || ka == Kind.PLAIN_SWITCH_PORT;
-        boolean switchKindB = kb == Kind.SWITCH_PORT || kb == Kind.PLAIN_SWITCH_PORT;
+        boolean rackSwitchA = ka == Kind.SWITCH_PORT || ka == Kind.PLAIN_SWITCH_PORT;
+        boolean rackSwitchB = kb == Kind.SWITCH_PORT || kb == Kind.PLAIN_SWITCH_PORT;
+        boolean switchKindA = rackSwitchA || ka == Kind.STANDALONE_SWITCH_PORT;
+        boolean switchKindB = rackSwitchB || kb == Kind.STANDALONE_SWITCH_PORT;
         boolean pair = (ka == Kind.ROUTER_PORT && (switchKindB || kb == Kind.SERVER || kb == Kind.LAPTOP))
                 || (kb == Kind.ROUTER_PORT && (switchKindA || ka == Kind.SERVER || ka == Kind.LAPTOP))
                 || (switchKindA && (kb == Kind.SERVER || kb == Kind.LAPTOP || switchKindB))
@@ -218,8 +232,8 @@ public final class NetworkHelper {
                 || (kb == Kind.ROUTER_WAN && ka == Kind.ONT_LAN);
         if (!pair) return false;
         // the rack switches can only be patched to a server mounted in the same rack
-        if (switchKindA && kb == Kind.SERVER) return a.pos().equals(b.pos());
-        if (switchKindB && ka == Kind.SERVER) return b.pos().equals(a.pos());
+        if (rackSwitchA && kb == Kind.SERVER) return a.pos().equals(b.pos());
+        if (rackSwitchB && ka == Kind.SERVER) return b.pos().equals(a.pos());
         return true;
     }
 
@@ -242,6 +256,40 @@ public final class NetworkHelper {
             prev = p;
         }
         return prev.distSqr(b.pos()) > maxSq;
+    }
+
+    /** Resolves a power cable endpoint: generator, rack power inlet or panel input/output port. */
+    @Nullable
+    public static NetworkEndpoint resolvePowerEndpoint(Level level, BlockState state, BlockPos pos,
+                                                       Direction clickedFace, Vec3 hitLocation) {
+        if (state.getBlock() instanceof PowerGeneratorBlock) {
+            return new NetworkEndpoint(Kind.GENERATOR, pos, 0);
+        }
+        if (state.getBlock() instanceof ServerRackBlock) {
+            return new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
+        }
+        if (state.getBlock() instanceof PowerPanelBlock) {
+            Direction facing = state.getValue(PowerPanelBlock.FACING);
+            if (clickedFace == Direction.UP) {
+                return new NetworkEndpoint(Kind.PANEL_INPUT, pos, 0);
+            }
+            if (clickedFace == facing) {
+                float[] m = RackLayout.toModelPx(pos, hitLocation, facing);
+                int out = PowerPanelBlock.outputAtModelPx(m[0], m[1]);
+                if (out >= 0) return new NetworkEndpoint(Kind.PANEL_OUTPUT, pos, out);
+            }
+            return null;
+        }
+        return null;
+    }
+
+    public static boolean canLinkPower(NetworkEndpoint a, NetworkEndpoint b) {
+        Kind ka = a.kind();
+        Kind kb = b.kind();
+        return (ka == Kind.GENERATOR && (kb == Kind.RACK_POWER || kb == Kind.PANEL_INPUT))
+                || (kb == Kind.GENERATOR && (ka == Kind.RACK_POWER || ka == Kind.PANEL_INPUT))
+                || (ka == Kind.PANEL_OUTPUT && (kb == Kind.RACK_POWER || kb == Kind.PANEL_INPUT))
+                || (kb == Kind.PANEL_OUTPUT && (ka == Kind.RACK_POWER || ka == Kind.PANEL_INPUT));
     }
 
     /** True when the kind is a fiber port (connected with the fiber optic cable). */

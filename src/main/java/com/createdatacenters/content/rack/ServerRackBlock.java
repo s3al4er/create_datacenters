@@ -253,16 +253,17 @@ public class ServerRackBlock extends BaseEntityBlock {
 
         if (front && x >= RackLayout.CHASSIS_X0_PX && x <= RackLayout.CHASSIS_X1_PX
                 && y >= RackLayout.RACK_BOTTOM_PX && y <= RackLayout.RACK_TOP_PX) {
+            int unit = RackLayout.rackUnitAtPx(y);
+            if (!rack.getSwitch(unit).isEmpty()) {
+                NetworkGui.openSwitchScreen(player, level, lowerPos, unit);
+                return; // clicked a mounted 1U switch: never toggles the door
+            }
             int slot = RackLayout.slotAt(y / 16.0);
             if (!rack.getServer(slot).isEmpty()) {
                 NetworkGui.openServerScreen(player, level, lowerPos, slot);
                 return; // clicked a mounted server: open its GUI, never toggles the door
             }
             float localY = y - RackLayout.slotBottomPx(slot);
-            if (!rack.getSwitch(slot).isEmpty() && localY >= RackLayout.PLAIN_SWITCH_TOP_OFFSET_PX) {
-                NetworkGui.openSwitchScreen(player, level, lowerPos, slot);
-                return; // clicked a mounted 1U switch: never toggles the door
-            }
             float deviceZone = RackLayout.RACK_DEVICES_PER_SLOT * RackLayout.RACK_DEVICE_HEIGHT_PX;
             if (localY >= 0 && localY < deviceZone) {
                 int sub = Math.max(0, Math.min(RackLayout.RACK_DEVICES_PER_SLOT - 1,
@@ -365,17 +366,18 @@ public class ServerRackBlock extends BaseEntityBlock {
             return;
         }
 
+        int aimedUnit = RackLayout.rackUnitAt(hitLocation.y - lowerPos.getY());
         int aimed = RackLayout.slotAt(hitLocation.y - lowerPos.getY());
         float yPx = (float) ((hitLocation.y - lowerPos.getY()) * 16.0);
         float localY = yPx - RackLayout.slotBottomPx(aimed);
-        // A mounted 1U plain switch in the top 1U of the bay is taken out first.
-        if (!rack.getSwitch(aimed).isEmpty() && localY >= RackLayout.PLAIN_SWITCH_TOP_OFFSET_PX) {
-            ItemStack sw = rack.removeSwitch(aimed);
-            NetworkData.removePlainSwitchLinks(level, lowerPos, aimed);
+        // A mounted 1U plain switch in the aimed rack unit is taken out first.
+        if (!rack.getSwitch(aimedUnit).isEmpty()) {
+            ItemStack sw = rack.removeSwitch(aimedUnit);
+            NetworkData.removePlainSwitchLinks(level, lowerPos, aimedUnit);
             rack.markChanged();
             if (!player.getInventory().add(sw)) player.drop(sw, false);
             level.playSound(null, lowerPos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.8f, 1.25f);
-            player.displayClientMessage(Component.translatable("message.create_datacenters.rack_device_removed", aimed + 1, "1U"), true);
+            player.displayClientMessage(Component.translatable("message.create_datacenters.rack_switch_removed", aimedUnit + 1), true);
             return;
         }
         // A mounted 2U device under the crosshair is taken out first.
@@ -440,17 +442,18 @@ public class ServerRackBlock extends BaseEntityBlock {
             return InteractionResult.CONSUME;
         }
         if (plainSwitch) {
-            int freeSlot = rack.findFreePlainSwitchSlot(slot);
-            if (freeSlot < 0) {
+            int aimedUnit = RackLayout.rackUnitAt(hitLocation.y - lowerPos.getY());
+            int freeUnit = rack.findFreePlainSwitchSlot(aimedUnit);
+            if (freeUnit < 0) {
                 player.displayClientMessage(Component.translatable("message.create_datacenters.rack_device_no_space").withStyle(ChatFormatting.RED), true);
                 level.playSound(null, lowerPos, SoundEvents.DISPENSER_FAIL, SoundSource.BLOCKS, 0.6f, 1.2f);
                 return InteractionResult.CONSUME;
             }
-            rack.setSwitch(freeSlot, stack.copyWithCount(1));
+            rack.setSwitch(freeUnit, stack.copyWithCount(1));
             if (!player.isCreative()) stack.shrink(1);
             rack.markChanged();
             level.playSound(null, lowerPos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.8f, 1.3f);
-            player.displayClientMessage(Component.translatable("message.create_datacenters.rack_device_inserted", freeSlot + 1, "1U"), true);
+            player.displayClientMessage(Component.translatable("message.create_datacenters.rack_switch_inserted", freeUnit + 1), true);
             return InteractionResult.CONSUME;
         }
         float yPx = (float) ((hitLocation.y - lowerPos.getY()) * 16.0);

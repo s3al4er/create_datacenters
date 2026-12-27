@@ -30,7 +30,7 @@ public final class RackLayout {
     public static final int RACK_DEVICE_FIBER_PORTS = 4;
     /** Z center of the 2U rack device model (x 2..14, z 1.5..15) in model pixels. */
     public static final float RACK_DEVICE_CENTER_Z_PX = 8.25f;
-    /** Plain Ethernet switch is 1U and lives in the remaining 1U of a 7U bay (above three 2U devices). */
+    /** Plain Ethernet switch is 1U; up to 42 fit in the 42U rack (one per rack unit). */
     public static final int PLAIN_SWITCH_U = 1;
     public static final int PLAIN_SWITCH_PORTS = 8;
     public static final float PLAIN_SWITCH_CENTER_Z_PX = 8.25f;
@@ -43,7 +43,6 @@ public final class RackLayout {
     public static final float SERVER_HEIGHT_PX = SERVER_U * U_PX;
     public static final float RACK_DEVICE_HEIGHT_PX = RACK_DEVICE_U * U_PX;
     public static final float PLAIN_SWITCH_HEIGHT_PX = PLAIN_SWITCH_U * U_PX;
-    public static final float PLAIN_SWITCH_TOP_OFFSET_PX = SERVER_U * U_PX - PLAIN_SWITCH_HEIGHT_PX;
 
     /** Chassis footprint in the block (used by both the standalone block and the rack interior). */
     public static final float CHASSIS_X0_PX = 2.0f;
@@ -78,17 +77,28 @@ public final class RackLayout {
         return rackDeviceBottomPx(slot, sub) / 16.0f;
     }
 
-    /** Bottom of the 1U plain switch in a rack slot (model pixels). */
-    public static float rackPlainSwitchBottomPx(int slot) {
-        return slotBottomPx(slot) + RACK_DEVICES_PER_SLOT * RACK_DEVICE_HEIGHT_PX;
+    /** Bottom of the 1U plain switch in rack unit {@code unit} (0..41, model pixels). */
+    public static float rackPlainSwitchBottomPx(int unit) {
+        return RACK_BOTTOM_PX + unit * U_PX;
     }
 
-    public static float rackPlainSwitchBottom(int slot) {
-        return rackPlainSwitchBottomPx(slot) / 16.0f;
+    public static float rackPlainSwitchBottom(int unit) {
+        return rackPlainSwitchBottomPx(unit) / 16.0f;
     }
 
-    public static int plainSwitchPort(int slot, int port) {
-        return slot * PLAIN_SWITCH_PORTS + port;
+    /** Rack unit (0..41) under a model-pixel Y coordinate relative to the lower rack half. */
+    public static int rackUnitAtPx(float yPx) {
+        return net.minecraft.util.Mth.clamp((int) Math.floor((yPx - RACK_BOTTOM_PX) / U_PX), 0, U_COUNT - 1);
+    }
+
+    /** Rack unit (0..41) under a height in blocks relative to the lower rack half. */
+    public static int rackUnitAt(double yInRackBlocks) {
+        return rackUnitAtPx((float) (yInRackBlocks * 16.0));
+    }
+
+    /** Encodes rack unit (0..41) and switch port into the endpoint port value. */
+    public static int plainSwitchPort(int unit, int port) {
+        return unit * PLAIN_SWITCH_PORTS + port;
     }
 
     public static int plainSwitchSlot(int port) {

@@ -4,6 +4,8 @@ import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.NetworkEndpoint;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
 import com.createdatacenters.content.isp.OntBlock;
+import com.createdatacenters.content.power.PowerPanelBlock;
+import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.network.NetworkHelper;
@@ -196,11 +198,29 @@ public final class CableRenderer {
             }
             case PLAIN_SWITCH_PORT -> {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
-                int slot = RackLayout.plainSwitchSlot(e.port());
+                int unit = RackLayout.plainSwitchSlot(e.port());
                 int portIndex = RackLayout.plainSwitchPortIndex(e.port());
                 x = 3.5f + 1.25f * portIndex;
-                y = RackLayout.rackPlainSwitchBottomPx(slot) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5f;
+                y = RackLayout.rackPlainSwitchBottomPx(unit) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5f;
                 z = 1.5f;
+            }
+            case STANDALONE_SWITCH_PORT -> {
+                if (state.getBlock() instanceof StandaloneSwitchBlock) facing = state.getValue(StandaloneSwitchBlock.FACING);
+                x = 3.5f + 1.25f * Math.max(0, Math.min(7, e.port()));
+                y = 2.0f;
+                z = 13.0f;
+            }
+            case PANEL_INPUT -> {
+                if (state.getBlock() instanceof PowerPanelBlock) facing = state.getValue(PowerPanelBlock.FACING);
+                x = 8.0f;
+                y = 16.0f;
+                z = 8.0f;
+            }
+            case PANEL_OUTPUT -> {
+                if (state.getBlock() instanceof PowerPanelBlock) facing = state.getValue(PowerPanelBlock.FACING);
+                x = PowerPanelBlock.outputPortX(Math.max(0, Math.min(PowerPanelBlock.OUTPUT_COUNT - 1, e.port())));
+                y = 1.2f;
+                z = 12.7f;
             }
             default -> {
                 return null;
@@ -264,6 +284,19 @@ public final class CableRenderer {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
                 dx = 0f;
                 dz = -1f;
+            }
+            case STANDALONE_SWITCH_PORT -> {
+                if (state.getBlock() instanceof StandaloneSwitchBlock) facing = state.getValue(StandaloneSwitchBlock.FACING);
+                dx = 0f;
+                dz = 1f;
+            }
+            case PANEL_OUTPUT -> {
+                if (state.getBlock() instanceof PowerPanelBlock) facing = state.getValue(PowerPanelBlock.FACING);
+                dx = 0f;
+                dz = 1f;
+            }
+            case PANEL_INPUT -> {
+                return new Vec3(0.0, 1.0, 0.0);
             }
             default -> {
                 return null;

@@ -2,6 +2,7 @@ package com.createdatacenters.registry;
 
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.CableRenderBlockEntity;
+import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.RouterBlockEntity;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlockEntity;
@@ -30,6 +31,11 @@ public final class CDBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RouterBlockEntity>> ROUTER =
             BLOCK_ENTITIES.register("router", () -> BlockEntityType.Builder
                     .of(RouterBlockEntity::new, CDBlocks.ROUTER.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PowerPanelBlockEntity>> POWER_PANEL =
+            BLOCK_ENTITIES.register("power_panel", () -> BlockEntityType.Builder
+                    .of(PowerPanelBlockEntity::new, CDBlocks.POWER_PANEL.get())
                     .build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CableRenderBlockEntity>> CABLE_RENDER =

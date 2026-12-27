@@ -5,7 +5,7 @@ modular servers assembled from real components, an ISP/BGP network simulation an
 server-side Linux-like terminal with persistent per-device filesystems and full Python 3 and Lua 5.2
 interpreters.
 
-Current version: **0.1.4**.
+Current version: **0.1.5**.
 
 ## Features
 
@@ -95,7 +95,7 @@ Create kinetic blocks to power server racks.
 
 ```bash
 ./gradlew build
-# output: build/libs/create_datacenters-0.1.4.jar
+# output: build/libs/create_datacenters-0.1.5.jar
 ```
 
 Development runs (Create 6.0.10, Flywheel, Ponder, Vanillin and Registrate from `libs/dev` are

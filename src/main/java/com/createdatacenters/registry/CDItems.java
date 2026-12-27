@@ -70,6 +70,14 @@ public final class CDItems {
             props -> new RackDeviceItem(props, "tooltip.create_datacenters.ethernet_switch.hint"),
             new Item.Properties().stacksTo(8));
 
+    public static final DeferredItem<HintBlockItem> POWER_PANEL = ITEMS.registerItem("power_panel",
+            props -> new HintBlockItem(CDBlocks.POWER_PANEL.get(), "tooltip.create_datacenters.power_panel.hint", props),
+            new Item.Properties().stacksTo(8));
+
+    public static final DeferredItem<HintBlockItem> STANDALONE_SWITCH = ITEMS.registerItem("standalone_switch",
+            props -> new HintBlockItem(CDBlocks.STANDALONE_SWITCH.get(), "tooltip.create_datacenters.standalone_switch.hint", props),
+            new Item.Properties().stacksTo(16));
+
     public static final DeferredItem<FiberCableItem> FIBER_CABLE = ITEMS.registerItem("fiber_cable",
             FiberCableItem::new, new Item.Properties().stacksTo(16));
 

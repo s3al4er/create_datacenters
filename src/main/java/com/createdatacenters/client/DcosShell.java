@@ -67,6 +67,14 @@ public final class DcosShell {
             return null;
         }
 
+        /**
+         * Simulated DCOS-network ping (LAN / router gateway / ISP public IPs). Returns formatted
+         * output when the target belongs to the simulated network, or null for real DNS targets.
+         */
+        default String pingHost(String target, int count) {
+            return null;
+        }
+
         /** True when a Core Router with Internet transit is reachable (curl / DNS to the real network works). */
         default boolean hasRealInternet() {
             return hasInternet();
@@ -115,7 +123,7 @@ public final class DcosShell {
             "cut", "date", "dd", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr",
             "false", "find", "free", "grep", "groups", "halt", "head", "hexdump", "hostname", "id",
             "ifconfig", "ip", "kill", "killall", "less", "ln", "ls", "lsmod", "lspci", "lsusb",
-            "lua", "md5sum", "mkdir", "mktemp", "more", "mount", "mv", "nano", "netstat", "nslookup", "od",
+            "lua", "md5sum", "mkdir", "mktemp", "more", "mount", "mv", "nano", "netstat", "nslookup", "nvidia-smi", "od",
             "passwd", "ping", "poweroff", "printenv", "printf", "ps", "pwd", "python", "python3",
             "readlink", "realpath", "reboot", "reset", "rm", "rmdir", "route", "sed", "seq", "sh",
             "sha256sum", "sleep", "sort", "ssh", "stat", "su", "sync", "tail", "tee", "test", "top",
@@ -646,6 +654,7 @@ public final class DcosShell {
             case "umount": return null;
             case "sync": return null;
             case "ifconfig": return cmdIfconfig();
+            case "nvidia-smi": return cmdNvidiaSmi();
             case "ip": return cmdIp(args);
             case "route": return cmdRoute();
             case "netstat": return "Active Internet connections (only servers)\n"
@@ -687,7 +696,7 @@ public final class DcosShell {
                 + "  hexdump xxd cmp diff mktemp chmod chown dd curl\n"
                 + "  nano vi vim\n"
                 + "  uname hostname whoami id groups tty who w date uptime free ps top kill pidof\n"
-                + "  dmesg lsmod lspci lsusb mount umount sync ifconfig ip route netstat nslookup ping wget ssh\n"
+                + "  dmesg lsmod lspci lsusb mount umount sync ifconfig ip route netstat nslookup ping wget ssh nvidia-smi\n"
                 + "  env printenv export unset set which type history yes seq expr printf clear reset\n"
                 + "  python python3 lua sleep jobs\n"
                 + "  reboot poweroff halt exit logout busybox sh\n"
@@ -2168,14 +2177,6 @@ public final class DcosShell {
     }
 
     private void runPingAsync(List<String> tokens) {
-        if (!host.hasInternet()) {
-            host.print("ping: network is unreachable (no LAN/internet uplink)");
-            return;
-        }
-        if (!host.hasRealInternet()) {
-            host.print("ping: network is unreachable (no transit to the real Internet)");
-            return;
-        }
         int count = 4;
         String target = null;
         for (int i = 1; i < tokens.size(); i++) {
@@ -2195,6 +2196,22 @@ public final class DcosShell {
         }
         final String query = target;
         final int packets = count;
+
+        // Internal DCOS/ISP network (LAN, gateway, router public IPs, localhost) is resolved
+        // synchronously on the game thread. External names/IPs go through the real DNS resolver.
+        String simulated = host.pingHost(query, packets);
+        if (simulated != null) {
+            host.print(simulated);
+            return;
+        }
+        if (!host.hasInternet()) {
+            host.print("ping: connect: Network is unreachable (no LAN/internet uplink)");
+            return;
+        }
+        if (!host.hasRealInternet()) {
+            host.print("ping: connect: Network is unreachable (no route to the real Internet)");
+            return;
+        }
         CompletableFuture.runAsync(() -> {
             String out;
             try {
@@ -2202,19 +2219,64 @@ public final class DcosShell {
                 String ip = address.getHostAddress();
                 StringBuilder sb = new StringBuilder();
                 sb.append("PING ").append(query).append(" (").append(ip).append("): 56 data bytes");
-                for (int i = 0; i < packets; i++) {
-                    sb.append('\n').append(String.format(Locale.ROOT, "64 bytes from %s: seq=%d ttl=64 time=%.2f ms",
-                            ip, i, 0.30 + i * 0.07));
+                int seed = (query + "|" + ip).hashCode();
+                double base = 8.0 + Math.floorMod(seed, 2200) / 100.0;
+                for (int i = 1; i <= packets; i++) {
+                    double time = base + (Math.floorMod(seed + i * 17, 9)) * 0.07;
+                    sb.append('\n').append(String.format(Locale.ROOT, "64 bytes from %s: icmp_seq=%d ttl=54 time=%.2f ms",
+                            ip, i, time));
                 }
                 sb.append("\n\n--- ").append(query).append(" ping statistics ---\n");
-                sb.append(packets).append(" packets transmitted, ").append(packets).append(" packets received, 0% packet loss");
+                sb.append(packets).append(" packets transmitted, ").append(packets)
+                        .append(" packets received, 0% packet loss\n");
+                sb.append(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/0.04 ms",
+                        base, base + 0.3, base + 0.6));
                 out = sb.toString();
             } catch (Exception e) {
-                out = "ping: bad address '" + query + "'";
+                out = "ping: " + query + ": Name or service not known";
             }
             final String result = out;
             host.runLater(() -> host.print(result));
         });
+    }
+
+    private String cmdNvidiaSmi() {
+        HardwareProfile hw = host.hardware();
+        if (hw == null || hw.gpuCount() <= 0) {
+            return "nvidia-smi: NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.\n"
+                    + "Make sure that the latest NVIDIA driver is installed and running.\n\n"
+                    + "No devices were found";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("+-----------------------------------------------------------------------------+\n");
+        sb.append("| NVIDIA-SMI 550.54.15              Driver Version: 550.54.15     CUDA Version: 12.4     |\n");
+        sb.append("|-------------------------------+----------------------+----------------------+\n");
+        sb.append("| GPU  Name        Persistence-M| Bus-Id        Disp.A | Volatile Uncorr. ECC |\n");
+        sb.append("| Fan  Temp  Perf  Pwr:Usage/Cap|         Memory-Usage | GPU-Util  Compute M. |\n");
+        sb.append("|===============================+======================+======================|\n");
+        String name = hw.gpuModel() == null || hw.gpuModel().isEmpty() ? "NVIDIA GPU" : hw.gpuModel();
+        int totalMiB = 94 * 1024;
+        for (int i = 0; i < hw.gpuCount(); i++) {
+            int seed = (hw.hostname() + "#" + i).hashCode();
+            int temp = 32 + Math.floorMod(seed, 20);
+            int usedW = 55 + Math.floorMod(seed >>> 3, 150);
+            int memUsed = 512 + Math.floorMod(seed >>> 5, 6144);
+            int util = Math.floorMod(seed >>> 7, 65);
+            sb.append(String.format(Locale.ROOT,
+                    "| %3d  %-19s  Off | %08X:%02X:00.0 Off |                    0 |\n",
+                    i, name, 0, i + 1));
+            sb.append(String.format(Locale.ROOT,
+                    "| N/A   %2dC    P0   %3dW / 350W | %5dMiB / %5dMiB |     %2d%%      Default |\n",
+                    temp, usedW, memUsed, totalMiB, util));
+            sb.append("+-------------------------------+----------------------+----------------------+\n");
+        }
+        sb.append("| Processes:                                                                  |\n");
+        sb.append("|  GPU   GI   CI        PID   Type   Process name                  GPU Memory |\n");
+        sb.append("|        ID   ID                                                   Usage      |\n");
+        sb.append("|=============================================================================|\n");
+        sb.append("|  No running processes found                                                 |\n");
+        sb.append("+-----------------------------------------------------------------------------+");
+        return sb.toString();
     }
 
     private String cmdWget(List<String> args) {

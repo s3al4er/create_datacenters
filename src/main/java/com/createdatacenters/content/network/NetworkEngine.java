@@ -3,6 +3,8 @@ package com.createdatacenters.content.network;
 import com.createdatacenters.content.isp.DeviceConfig;
 import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
@@ -14,6 +16,7 @@ import com.createdatacenters.util.RackLayout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import java.util.Locale;
 
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
@@ -330,11 +333,20 @@ public final class NetworkEngine {
         if (e.kind() == Kind.PLAIN_SWITCH_PORT) {
             return new SwitchDomain(Kind.PLAIN_SWITCH_PORT, e.pos(), RackLayout.plainSwitchSlot(e.port()));
         }
+        if (e.kind() == Kind.STANDALONE_SWITCH_PORT) {
+            return new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, e.pos(), -1);
+        }
         return null;
     }
 
     private static List<NetworkEndpoint> domainPorts(SwitchDomain d) {
         List<NetworkEndpoint> out = new ArrayList<>(8);
+        if (d.kind() == Kind.STANDALONE_SWITCH_PORT) {
+            for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
+                out.add(new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, d.pos(), p));
+            }
+            return out;
+        }
         int count = d.kind() == Kind.PLAIN_SWITCH_PORT ? RackLayout.PLAIN_SWITCH_PORTS : RackLayout.SWITCH_PORT_COUNT;
         for (int p = 0; p < count; p++) {
             int port = d.kind() == Kind.PLAIN_SWITCH_PORT ? RackLayout.plainSwitchPort(d.slot(), p) : p;
@@ -376,6 +388,10 @@ public final class NetworkEngine {
         return domainHasInternetUplink(level, net, new SwitchDomain(Kind.PLAIN_SWITCH_PORT, rackPos, slot));
     }
 
+    public static boolean standaloneSwitchOnline(Level level, NetworkData net, BlockPos pos) {
+        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, pos, -1));
+    }
+
     public static boolean isMountedServerOnline(Level level, NetworkData net, BlockPos rackPos, int slot) {
         NetworkEndpoint server = new NetworkEndpoint(Kind.SERVER, rackPos, slot);
         for (NetworkEndpoint partner : net.partnersOf(server)) {
@@ -407,6 +423,8 @@ public final class NetworkEngine {
                 if (switchHasInternetUplink(level, net, partner.pos())) return true;
             } else if (partner.kind() == Kind.PLAIN_SWITCH_PORT) {
                 if (plainSwitchOnline(level, net, partner.pos(), RackLayout.plainSwitchSlot(partner.port()))) return true;
+            } else if (partner.kind() == Kind.STANDALONE_SWITCH_PORT) {
+                if (standaloneSwitchOnline(level, net, partner.pos())) return true;
             }
         }
         return false;
@@ -605,7 +623,7 @@ public final class NetworkEngine {
             NetworkEndpoint lan = new NetworkEndpoint(Kind.ROUTER_PORT, routerPos, port);
             for (NetworkEndpoint partner : net.partnersOf(lan)) {
                 String desc = switch (partner.kind()) {
-                    case SWITCH_PORT, PLAIN_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
@@ -769,7 +787,7 @@ public final class NetworkEngine {
                     case ROUTER_PORT -> "router@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
-                    case SWITCH_PORT, PLAIN_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
                 out.add("  port " + (p + 1) + " -> " + desc);
@@ -777,5 +795,196 @@ public final class NetworkEngine {
         }
         if (used == 0) out.add("  (no cables connected)");
         return out;
+    }
+
+    /** Status lines for a free-standing 8-port Ethernet switch. */
+    public static List<String> standaloneSwitchLines(Level level, NetworkData net, BlockPos pos) {
+        List<String> out = new ArrayList<>();
+        boolean online = standaloneSwitchOnline(level, net, pos);
+        out.add("Type: free-standing 8-port Ethernet switch");
+        out.add("LAN / Internet uplink: " + (online ? "UP" : "DOWN"));
+        out.add("");
+        out.add("Ports:");
+        int used = 0;
+        for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
+            NetworkEndpoint ep = new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, pos, p);
+            List<NetworkEndpoint> partners = net.partnersOf(ep);
+            if (partners.isEmpty()) continue;
+            used++;
+            for (NetworkEndpoint partner : partners) {
+                String desc = switch (partner.kind()) {
+                    case ROUTER_PORT -> "router@" + partner.pos().toShortString();
+                    case SERVER -> "server@" + partner.pos().toShortString();
+                    case LAPTOP -> "laptop@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    default -> partner.describe().getString();
+                };
+                out.add("  port " + (p + 1) + " -> " + desc);
+            }
+        }
+        if (used == 0) out.add("  (no cables connected)");
+        return out;
+    }
+
+    // --- power distribution panels ------------------------------------------------------------
+
+    public static boolean panelOutputOn(Level level, NetworkData net, BlockPos panelPos, int output) {
+        return level.getBlockEntity(panelPos) instanceof PowerPanelBlockEntity be && be.isOn(output);
+    }
+
+    /** True when a panel input receives power from a generator or an enabled upstream panel output. */
+    public static boolean panelInputPowered(Level level, NetworkData net, BlockPos panelPos) {
+        return panelInputPowered(level, net, panelPos, new LinkedHashSet<>());
+    }
+
+    private static boolean panelInputPowered(Level level, NetworkData net, BlockPos panelPos, Set<BlockPos> visited) {
+        if (!visited.add(panelPos)) return false;
+        NetworkEndpoint input = new NetworkEndpoint(Kind.PANEL_INPUT, panelPos, 0);
+        for (NetworkEndpoint partner : net.partnersOf(input)) {
+            if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.PANEL_OUTPUT
+                    && panelOutputOn(level, net, partner.pos(), partner.port())
+                    && panelInputPowered(level, net, partner.pos(), visited)) return true;
+        }
+        return false;
+    }
+
+    public static boolean panelOutputActive(Level level, NetworkData net, BlockPos panelPos, int output) {
+        return panelOutputOn(level, net, panelPos, output) && panelInputPowered(level, net, panelPos);
+    }
+
+    // --- simulated ICMP ping ----------------------------------------------------------------
+
+    /**
+     * Pings targets inside the simulated DCOS/ISP network: loopback, own IP, CPE router gateway,
+     * LAN devices (DHCP table) and router public IPs reachable over the BGP graph.
+     * Returns null when the target is not internal and should be resolved on the real Internet.
+     */
+    @Nullable
+    public static String pingInternal(Level level, NetworkData net, NetworkEndpoint source, String rawTarget, int count) {
+        String target = rawTarget == null ? "" : rawTarget.trim();
+        if (target.isEmpty()) return null;
+        String lower = target.toLowerCase(Locale.ROOT);
+        String sourceIp = null;
+        IpConfig srcCfg = ipConfigForEndpoint(level, net, source);
+        if (srcCfg != null) sourceIp = srcCfg.ipv4();
+
+        if (lower.equals("localhost") || lower.equals("dcos") || lower.equals("127.0.0.1") || lower.equals("::1")) {
+            return formatPing(target, "127.0.0.1", count, 0.05, 0.01, 64);
+        }
+        if (sourceIp != null && target.equals(sourceIp)) {
+            return formatPing(target, sourceIp, count, 0.05, 0.01, 64);
+        }
+
+        List<BlockPos> routers = routersForEndpoint(net, source);
+        if (routers.isEmpty()) {
+            return "ping: connect: Network is unreachable (no LAN cable to a router)";
+        }
+
+        // Same LAN: router gateway and DHCP devices (server must be powered on to reply).
+        for (BlockPos routerPos : routers) {
+            String subnetText = level.getBlockEntity(routerPos) instanceof RouterBlockEntity be
+                    ? be.getLanSubnet() : "192.168.1.1/24";
+            String gateway = subnetText.split("/", 2)[0].trim();
+            if (target.equals(gateway)) {
+                return formatPing(target, gateway, count, 0.25, 0.03, 64);
+            }
+            for (LanDevice d : routerLanDevices(level, net, routerPos)) {
+                if (!target.equals(d.ipv4())) continue;
+                if (d.endpoint().kind() == Kind.SERVER) {
+                    ServerData data = serverDataAt(level, d.endpoint());
+                    if (data != null && !data.isOn()) {
+                        return formatPingLoss(target, d.ipv4(), count, sourceIp);
+                    }
+                }
+                int seed = (source.toString() + "|" + target).hashCode();
+                double base = 0.35 + Math.floorMod(seed, 80) / 100.0;
+                return formatPing(target, d.ipv4(), count, base, 0.03, 64);
+            }
+        }
+
+        // Simulated ISP public IPs (ONT edge leases / shared CGNAT).
+        long targetIp = Ipv4Util.parseIp(target);
+        if (targetIp >= 0) {
+            Set<BlockPos> allRouters = new LinkedHashSet<>();
+            for (NetworkData.Link link : net.links()) {
+                for (NetworkEndpoint e : new NetworkEndpoint[]{link.a(), link.b()}) {
+                    if (e.kind() == Kind.ROUTER_PORT || e.kind() == Kind.ROUTER_WAN) allRouters.add(e.pos());
+                }
+            }
+            boolean anyRouterMatches = false;
+            for (BlockPos routerPos : allRouters) {
+                String wanIp = routerWanIp(level, net, routerPos);
+                if (wanIp == null || !wanIp.equals(target)) continue;
+                anyRouterMatches = true;
+                if (!routerHasInternet(level, net, routerPos)) continue;
+                boolean reachable = false;
+                for (BlockPos srcRouter : routers) {
+                    if (!routerHasInternet(level, net, srcRouter)) continue;
+                    if (srcRouter.equals(routerPos)) {
+                        reachable = true;
+                        break;
+                    }
+                    for (NetworkEndpoint core : coresForRouter(level, net, srcRouter)) {
+                        if (BgpRouting.routeCoveringIp(level, net, core, targetIp) != null) {
+                            reachable = true;
+                            break;
+                        }
+                    }
+                    if (reachable) break;
+                }
+                if (reachable) {
+                    int seed = (source.toString() + "|" + target).hashCode();
+                    double base = 7.0 + Math.floorMod(seed, 2400) / 100.0;
+                    return formatPing(target, wanIp, count, base, 0.15, 54);
+                }
+            }
+            if (anyRouterMatches) {
+                return formatPingLoss(target, target, count, sourceIp);
+            }
+            if (isPrivateIp(targetIp)) {
+                return formatPingLoss(target, target, count, sourceIp);
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPrivateIp(long ip) {
+        long a = (ip >>> 24) & 255;
+        long b = (ip >>> 16) & 255;
+        return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
+                || (a == 169 && b == 254);
+    }
+
+    private static String formatPing(String target, String ip, int count, double base, double jitter, int ttl) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("PING ").append(target).append(" (").append(ip).append("): 56 data bytes");
+        double min = Double.POSITIVE_INFINITY, max = 0, sum = 0;
+        for (int i = 1; i <= count; i++) {
+            double t = base + (i % 3) * jitter;
+            min = Math.min(min, t);
+            max = Math.max(max, t);
+            sum += t;
+            sb.append('\n').append(String.format(Locale.ROOT,
+                    "64 bytes from %s: icmp_seq=%d ttl=%d time=%.2f ms", ip, i, ttl, t));
+        }
+        sb.append("\n\n--- ").append(target).append(" ping statistics ---\n");
+        sb.append(count).append(" packets transmitted, ").append(count)
+                .append(" packets received, 0% packet loss\n");
+        sb.append(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/%.2f ms",
+                min, sum / count, max, Math.max(0.01, (max - min) / 4.0)));
+        return sb.toString();
+    }
+
+    private static String formatPingLoss(String target, String ip, int count, @Nullable String sourceIp) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("PING ").append(target).append(" (").append(ip).append("): 56 data bytes");
+        for (int i = 1; i <= count; i++) {
+            String from = sourceIp == null ? "router" : sourceIp;
+            sb.append('\n').append(from).append(" icmp_seq=").append(i).append(" Destination Host Unreachable");
+        }
+        sb.append("\n\n--- ").append(target).append(" ping statistics ---\n");
+        sb.append(count).append(" packets transmitted, 0 packets received, 100% packet loss");
+        return sb.toString();
     }
 }

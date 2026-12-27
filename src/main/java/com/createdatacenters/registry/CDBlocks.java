@@ -3,10 +3,12 @@ package com.createdatacenters.registry;
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.isp.OntBlock;
 import com.createdatacenters.content.network.CableHolderBlock;
+import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.isp.RirBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.server.ServerBlock;
 import net.minecraft.world.level.block.SoundType;
@@ -49,6 +51,13 @@ public final class CDBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion()));
 
+    public static final DeferredBlock<PowerPanelBlock> POWER_PANEL = BLOCKS.register("power_panel",
+            () -> new PowerPanelBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(2.0f, 4.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
     public static final DeferredBlock<OntBlock> ONT = BLOCKS.register("ont",
             () -> new OntBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.METAL)
@@ -70,6 +79,13 @@ public final class CDBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion()
                     .lightLevel(state -> state.getValue(LaptopBlock.OPEN) ? 7 : 0)));
+
+    public static final DeferredBlock<StandaloneSwitchBlock> STANDALONE_SWITCH = BLOCKS.register("standalone_switch",
+            () -> new StandaloneSwitchBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.2f, 3.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
 
     public static final DeferredBlock<CableHolderBlock> CABLE_HOLDER = BLOCKS.register("cable_holder",
             () -> new CableHolderBlock(BlockBehaviour.Properties.of()

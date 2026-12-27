@@ -48,10 +48,17 @@ public final class NetworkGui {
         sendSwitch(sp, level, rackPos, slot, "");
     }
 
-    private static void sendSwitch(ServerPlayer player, Level level, BlockPos rackPos, int slot, String message) {
+    public static void openStandaloneSwitchScreen(Player player, Level level, BlockPos pos) {
+        if (!(player instanceof ServerPlayer sp)) return;
+        sendSwitch(sp, level, pos, -1, "");
+    }
+
+    private static void sendSwitch(ServerPlayer player, Level level, BlockPos pos, int slot, String message) {
         NetworkData net = NetworkData.get(level);
-        List<String> lines = NetworkEngine.plainSwitchLines(level, net, rackPos, slot);
-        PacketDistributor.sendToPlayer(player, new GuiSyncPayload(GuiSyncPayload.TYPE_SWITCH, rackPos, slot, 0, lines, List.of(), message));
+        List<String> lines = slot < 0 || !(level.getBlockState(pos).getBlock() instanceof ServerRackBlock)
+                ? NetworkEngine.standaloneSwitchLines(level, net, pos)
+                : NetworkEngine.plainSwitchLines(level, net, pos, slot);
+        PacketDistributor.sendToPlayer(player, new GuiSyncPayload(GuiSyncPayload.TYPE_SWITCH, pos, slot, 0, lines, List.of(), message));
     }
 
     public static void openDeviceScreen(Player player, Level level, BlockPos rackPos, int slot, int sub) {

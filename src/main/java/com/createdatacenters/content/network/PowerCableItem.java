@@ -1,7 +1,5 @@
 package com.createdatacenters.content.network;
 
-import com.createdatacenters.content.power.PowerGeneratorBlock;
-import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -47,12 +45,7 @@ public class PowerCableItem extends Item {
 
         if (NetworkHelper.tryHolderClick(level, player, stack, state, pos)) return InteractionResult.SUCCESS;
 
-        NetworkEndpoint target = null;
-        if (state.getBlock() instanceof PowerGeneratorBlock) {
-            target = new NetworkEndpoint(Kind.GENERATOR, pos, 0);
-        } else if (state.getBlock() instanceof ServerRackBlock) {
-            target = new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
-        }
+        NetworkEndpoint target = NetworkHelper.resolvePowerEndpoint(level, state, pos, context.getClickedFace(), context.getClickLocation());
         if (target == null) {
             NetworkHelper.error(player, "message.create_datacenters.power_no_target");
             return InteractionResult.SUCCESS;
@@ -61,34 +54,33 @@ public class PowerCableItem extends Item {
         NetworkData net = NetworkData.get(level);
         NetworkEndpoint pending = NetworkHelper.getPending(stack);
         if (pending == null) {
-            if (target.kind() == Kind.RACK_POWER && net.isLinked(target)) {
-                NetworkHelper.error(player, "message.create_datacenters.power_rack_already");
+            if (net.isLinked(target)) {
+                NetworkHelper.error(player, target.kind() == Kind.RACK_POWER
+                        ? "message.create_datacenters.power_rack_already" : "message.create_datacenters.lan_port_busy");
+                NetworkHelper.playFail(level, pos);
                 return InteractionResult.SUCCESS;
             }
             NetworkHelper.setPending(stack, target);
             NetworkHelper.message(player, "message.create_datacenters.power_plugged", target.describe(),
-                    Component.translatable(target.kind() == Kind.GENERATOR ? "endpoint.create_datacenters.rack" : "endpoint.create_datacenters.generator"));
+                    Component.translatable("message.create_datacenters.power_click_second"));
             NetworkHelper.playClick(level, pos);
             return InteractionResult.SUCCESS;
         }
 
         List<BlockPos> via = NetworkHelper.getPendingWaypoints(stack);
         NetworkHelper.setPending(stack, null);
-        boolean validPair = (pending.kind() == Kind.GENERATOR && target.kind() == Kind.RACK_POWER)
-                || (pending.kind() == Kind.RACK_POWER && target.kind() == Kind.GENERATOR);
-        if (!validPair) {
+        if (!NetworkHelper.canLinkPower(pending, target)) {
             NetworkHelper.error(player, "message.create_datacenters.power_incompatible");
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }
-        NetworkEndpoint rack = pending.kind() == Kind.RACK_POWER ? pending : target;
-        NetworkEndpoint generator = pending.kind() == Kind.GENERATOR ? pending : target;
-        if (net.isLinked(rack)) {
-            NetworkHelper.error(player, "message.create_datacenters.power_rack_already");
+        if (net.isLinked(pending) || net.isLinked(target)) {
+            NetworkHelper.error(player, (pending.kind() == Kind.RACK_POWER || target.kind() == Kind.RACK_POWER)
+                    ? "message.create_datacenters.power_rack_already" : "message.create_datacenters.lan_port_busy");
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }
-        net.add(generator, rack, via);
+        net.add(pending, target, via);
         NetworkData.broadcast(level);
         NetworkHelper.message(player, "message.create_datacenters.power_connected");
         NetworkHelper.playClick(level, pos);
