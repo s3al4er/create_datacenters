@@ -10,6 +10,7 @@ import com.createdatacenters.content.network.NetworkEngine;
 import com.createdatacenters.content.network.NetworkGui;
 import com.createdatacenters.content.server.ServerData;
 import com.createdatacenters.util.HardwareProfile;
+import com.createdatacenters.util.PingResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -336,7 +337,7 @@ public final class DcosServerSessions {
                 @Override public List<String> history() { return history; }
                 @Override public boolean hasInternet() { return screenHasInternet(); }
                 @Override public DcosShell.NetConfig netConfig() { return screenNetConfig(); }
-                @Override public String pingHost(String target, int count) { return screenPing(target, count); }
+                @Override public PingResult pingHost(String target, int count) { return screenPing(target, count); }
                 @Override public boolean hasRealInternet() { return screenHasRealInternet(); }
                 @Override public void requestSsh(String user, String host, int port) { beginSsh(user, host, port); }
                 @Override public HardwareProfile hardware() { return Screen.this.hardware; }
@@ -624,7 +625,7 @@ public final class DcosServerSessions {
             }
         }
 
-        String screenPing(String target, int count) {
+        PingResult screenPing(String target, int count) {
             try {
                 NetworkData net = NetworkData.get(session.level);
                 NetworkEndpoint ep = serverScreen && serverPos != null

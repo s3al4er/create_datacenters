@@ -6,9 +6,13 @@ import com.createdatacenters.client.python.DcosPython;
 import com.createdatacenters.client.python.PyEnv;
 import com.createdatacenters.util.HardwareProfile;
 import com.createdatacenters.util.Ipv4Util;
+import com.createdatacenters.util.PingResult;
 
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -35,7 +39,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -68,10 +74,10 @@ public final class DcosShell {
         }
 
         /**
-         * Simulated DCOS-network ping (LAN / router gateway / ISP public IPs). Returns formatted
-         * output when the target belongs to the simulated network, or null for real DNS targets.
+         * Simulated DCOS-network ping (LAN / router gateway / ISP public IPs). Returns the reply
+         * plan when the target belongs to the simulated network, or null for real Internet targets.
          */
-        default String pingHost(String target, int count) {
+        default PingResult pingHost(String target, int count) {
             return null;
         }
 
@@ -2197,13 +2203,17 @@ public final class DcosShell {
         final String query = target;
         final int packets = count;
 
-        // Internal DCOS/ISP network (LAN, gateway, router public IPs, localhost) is resolved
-        // synchronously on the game thread. External names/IPs go through the real DNS resolver.
-        String simulated = host.pingHost(query, packets);
-        if (simulated != null) {
-            host.print(simulated);
+        // Internal DCOS/ISP network: deterministic topology-based latency.
+        PingResult sim = host.pingHost(query, packets);
+        if (sim != null) {
+            if (sim.error() != null) {
+                host.print(sim.error());
+            } else {
+                emitSimulatedPing(query, sim);
+            }
             return;
         }
+        // External targets: probe the real Internet (real ping binary, TCP fallback).
         if (!host.hasInternet()) {
             host.print("ping: connect: Network is unreachable (no LAN/internet uplink)");
             return;
@@ -2212,32 +2222,158 @@ public final class DcosShell {
             host.print("ping: connect: Network is unreachable (no route to the real Internet)");
             return;
         }
+        emitRealPing(query, packets);
+    }
+
+    private void emitSimulatedPing(String query, PingResult sim) {
+        NetConfig cfg = host.netConfig();
+        final String sourceIp = cfg != null ? cfg.ipv4() : "router";
+        final String displayIp = sim.ip();
+        final int ttl = sim.ttl();
+        final List<Double> rtts = sim.rtts();
+        host.print("PING " + query + " (" + displayIp + "): 56 data bytes");
         CompletableFuture.runAsync(() -> {
-            String out;
+            long nextSend = System.nanoTime();
+            int received = 0;
+            double min = Double.POSITIVE_INFINITY, max = 0.0, sum = 0.0;
+            for (int i = 0; i < rtts.size(); i++) {
+                if (i > 0) sleepUntilNanos(nextSend);
+                double rtt = rtts.get(i);
+                int seq = i + 1;
+                if (rtt >= 0.0) {
+                    sleepMillis(rtt);
+                    received++;
+                    min = Math.min(min, rtt);
+                    max = Math.max(max, rtt);
+                    sum += rtt;
+                    final double shown = rtt;
+                    host.runLater(() -> host.print(String.format(Locale.ROOT,
+                            "64 bytes from %s: icmp_seq=%d ttl=%d time=%.2f ms", displayIp, seq, ttl, shown)));
+                } else {
+                    host.runLater(() -> host.print(sourceIp + ": icmp_seq=" + seq + " Destination Host Unreachable"));
+                }
+                nextSend += 1_000_000_000L;
+            }
+            printPingSummary(query, rtts.size(), received, min, max, sum);
+        });
+    }
+
+    private void emitRealPing(String query, int packets) {
+        CompletableFuture.runAsync(() -> {
+            String ip;
             try {
                 InetAddress address = InetAddress.getByName(query);
-                String ip = address.getHostAddress();
-                StringBuilder sb = new StringBuilder();
-                sb.append("PING ").append(query).append(" (").append(ip).append("): 56 data bytes");
-                int seed = (query + "|" + ip).hashCode();
-                double base = 8.0 + Math.floorMod(seed, 2200) / 100.0;
-                for (int i = 1; i <= packets; i++) {
-                    double time = base + (Math.floorMod(seed + i * 17, 9)) * 0.07;
-                    sb.append('\n').append(String.format(Locale.ROOT, "64 bytes from %s: icmp_seq=%d ttl=54 time=%.2f ms",
-                            ip, i, time));
-                }
-                sb.append("\n\n--- ").append(query).append(" ping statistics ---\n");
-                sb.append(packets).append(" packets transmitted, ").append(packets)
-                        .append(" packets received, 0% packet loss\n");
-                sb.append(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/0.04 ms",
-                        base, base + 0.3, base + 0.6));
-                out = sb.toString();
+                ip = address.getHostAddress();
             } catch (Exception e) {
-                out = "ping: " + query + ": Name or service not known";
+                host.runLater(() -> host.print("ping: " + query + ": Name or service not known"));
+                return;
             }
-            final String result = out;
-            host.runLater(() -> host.print(result));
+            final String displayIp = ip;
+            host.runLater(() -> host.print("PING " + query + " (" + displayIp + "): 56 data bytes"));
+            long nextSend = System.nanoTime();
+            int received = 0;
+            double min = Double.POSITIVE_INFINITY, max = 0.0, sum = 0.0;
+            for (int i = 1; i <= packets; i++) {
+                if (i > 1) sleepUntilNanos(nextSend);
+                double rtt = measureRealRttMillis(displayIp);
+                if (rtt >= 0.0) {
+                    received++;
+                    min = Math.min(min, rtt);
+                    max = Math.max(max, rtt);
+                    sum += rtt;
+                    final int seq = i;
+                    final double shown = rtt;
+                    host.runLater(() -> host.print(String.format(Locale.ROOT,
+                            "64 bytes from %s: icmp_seq=%d ttl=54 time=%.2f ms", displayIp, seq, shown)));
+                }
+                nextSend += 1_000_000_000L;
+            }
+            printPingSummary(query, packets, received, min, max, sum);
         });
+    }
+
+    private void printPingSummary(String query, int transmitted, int received, double min, double max, double sum) {
+        final int recv = received;
+        final double minF = min, maxF = max, sumF = sum;
+        host.runLater(() -> {
+            host.print("");
+            host.print("--- " + query + " ping statistics ---");
+            int loss = transmitted <= 0 ? 100 : (int) Math.round((transmitted - recv) * 100.0 / transmitted);
+            host.print(transmitted + " packets transmitted, " + recv + " packets received, " + loss + "% packet loss");
+            if (recv > 0) {
+                host.print(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/%.2f ms",
+                        minF, sumF / recv, maxF, Math.max(0.01, (maxF - minF) / 4.0)));
+            }
+        });
+    }
+
+    private static void sleepUntilNanos(long deadlineNanos) {
+        while (true) {
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0) return;
+            try {
+                Thread.sleep(remaining / 1_000_000L, (int) (remaining % 1_000_000L));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (Thread.currentThread().isInterrupted()) return;
+        }
+    }
+
+    private static void sleepMillis(double millis) {
+        if (millis <= 0.0) return;
+        try {
+            Thread.sleep(Math.max(1L, Math.round(millis)));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Measures one real ICMP RTT using the OS ping utility; falls back to a TCP connect probe. */
+    private static double measureRealRttMillis(String ip) {
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        String[] cmd = windows
+                ? new String[]{"ping", "-n", "1", "-w", "2000", ip}
+                : new String[]{"ping", "-n", "-c", "1", "-W", "2", ip};
+        try {
+            Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            if (!process.waitFor(4, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return -1.0;
+            }
+            String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            Matcher time = Pattern.compile("(?i)(?:time|время|temps|zeit|tiempo)\\s*[=<]\\s*([0-9]+(?:[.,][0-9]+)?)\\s*(?:ms|мс)").matcher(text);
+            if (time.find()) {
+                double v = Double.parseDouble(time.group(1).replace(',', '.'));
+                String lower = text.toLowerCase(Locale.ROOT);
+                if (time.group().contains("<") || text.contains("время<")) return Math.max(0.1, v * 0.5);
+                return v;
+            }
+            Matcher summary = Pattern.compile("(?i)(?:rtt\\s+min/avg/max(?:/mdev)?\\s*=\\s*|Minimum\\s*=\\s*)([0-9]+(?:[.,][0-9]+)?)").matcher(text);
+            if (summary.find()) {
+                return Double.parseDouble(summary.group(1).replace(',', '.'));
+            }
+            return -1.0;
+        } catch (Exception e) {
+            return measureTcpRttMillis(ip);
+        }
+    }
+
+    private static double measureTcpRttMillis(String ip) {
+        for (int port : new int[]{443, 80, 53}) {
+            long start = System.nanoTime();
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(ip, port), 1200);
+                return (System.nanoTime() - start) / 1_000_000.0;
+            } catch (SocketTimeoutException e) {
+                return -1.0;
+            } catch (Exception e) {
+                double ms = (System.nanoTime() - start) / 1_000_000.0;
+                if (ms < 1200.0) return ms; // connection refused still proves the host RTT
+            }
+        }
+        return -1.0;
     }
 
     private String cmdNvidiaSmi() {

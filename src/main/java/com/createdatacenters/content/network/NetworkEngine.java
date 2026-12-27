@@ -12,6 +12,7 @@ import com.createdatacenters.content.server.ServerBlock;
 import com.createdatacenters.content.server.ServerBlockEntity;
 import com.createdatacenters.content.server.ServerData;
 import com.createdatacenters.util.Ipv4Util;
+import com.createdatacenters.util.PingResult;
 import com.createdatacenters.util.RackLayout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
@@ -858,10 +859,13 @@ public final class NetworkEngine {
     /**
      * Pings targets inside the simulated DCOS/ISP network: loopback, own IP, CPE router gateway,
      * LAN devices (DHCP table) and router public IPs reachable over the BGP graph.
-     * Returns null when the target is not internal and should be resolved on the real Internet.
+     * Returns null when the target is not internal and should be probed on the real Internet.
+     *
+     * <p>Latencies are deterministic and based on the simulated topology (not random hashes):
+     * LAN is sub-millisecond, ISP public targets scale with the BGP AS path length.</p>
      */
     @Nullable
-    public static String pingInternal(Level level, NetworkData net, NetworkEndpoint source, String rawTarget, int count) {
+    public static PingResult pingInternal(Level level, NetworkData net, NetworkEndpoint source, String rawTarget, int count) {
         String target = rawTarget == null ? "" : rawTarget.trim();
         if (target.isEmpty()) return null;
         String lower = target.toLowerCase(Locale.ROOT);
@@ -870,15 +874,15 @@ public final class NetworkEngine {
         if (srcCfg != null) sourceIp = srcCfg.ipv4();
 
         if (lower.equals("localhost") || lower.equals("dcos") || lower.equals("127.0.0.1") || lower.equals("::1")) {
-            return formatPing(target, "127.0.0.1", count, 0.05, 0.01, 64);
+            return PingResult.ok("127.0.0.1", 64, rtts(count, 0.05, 0.01));
         }
         if (sourceIp != null && target.equals(sourceIp)) {
-            return formatPing(target, sourceIp, count, 0.05, 0.01, 64);
+            return PingResult.ok(sourceIp, 64, rtts(count, 0.05, 0.01));
         }
 
         List<BlockPos> routers = routersForEndpoint(net, source);
         if (routers.isEmpty()) {
-            return "ping: connect: Network is unreachable (no LAN cable to a router)";
+            return PingResult.error("ping: connect: Network is unreachable (no LAN cable to a router)");
         }
 
         // Same LAN: router gateway and DHCP devices (server must be powered on to reply).
@@ -887,19 +891,18 @@ public final class NetworkEngine {
                     ? be.getLanSubnet() : "192.168.1.1/24";
             String gateway = subnetText.split("/", 2)[0].trim();
             if (target.equals(gateway)) {
-                return formatPing(target, gateway, count, 0.25, 0.03, 64);
+                return PingResult.ok(gateway, 64, rtts(count, 0.35, 0.02));
             }
             for (LanDevice d : routerLanDevices(level, net, routerPos)) {
                 if (!target.equals(d.ipv4())) continue;
                 if (d.endpoint().kind() == Kind.SERVER) {
                     ServerData data = serverDataAt(level, d.endpoint());
                     if (data != null && !data.isOn()) {
-                        return formatPingLoss(target, d.ipv4(), count, sourceIp);
+                        return PingResult.loss(d.ipv4(), 64, count);
                     }
                 }
-                int seed = (source.toString() + "|" + target).hashCode();
-                double base = 0.35 + Math.floorMod(seed, 80) / 100.0;
-                return formatPing(target, d.ipv4(), count, base, 0.03, 64);
+                double base = d.endpoint().kind() == Kind.LAPTOP ? 0.45 : 0.65;
+                return PingResult.ok(d.ipv4(), 64, rtts(count, base, 0.03));
             }
         }
 
@@ -918,35 +921,43 @@ public final class NetworkEngine {
                 if (wanIp == null || !wanIp.equals(target)) continue;
                 anyRouterMatches = true;
                 if (!routerHasInternet(level, net, routerPos)) continue;
-                boolean reachable = false;
+                int bestAsPath = Integer.MAX_VALUE;
+                boolean sameRouter = false;
                 for (BlockPos srcRouter : routers) {
                     if (!routerHasInternet(level, net, srcRouter)) continue;
                     if (srcRouter.equals(routerPos)) {
-                        reachable = true;
+                        sameRouter = true;
+                        bestAsPath = 0;
                         break;
                     }
                     for (NetworkEndpoint core : coresForRouter(level, net, srcRouter)) {
-                        if (BgpRouting.routeCoveringIp(level, net, core, targetIp) != null) {
-                            reachable = true;
-                            break;
-                        }
+                        BgpRouting.Route route = BgpRouting.routeCoveringIp(level, net, core, targetIp);
+                        if (route != null) bestAsPath = Math.min(bestAsPath, route.asPath().size());
                     }
-                    if (reachable) break;
                 }
-                if (reachable) {
-                    int seed = (source.toString() + "|" + target).hashCode();
-                    double base = 7.0 + Math.floorMod(seed, 2400) / 100.0;
-                    return formatPing(target, wanIp, count, base, 0.15, 54);
+                if (sameRouter || bestAsPath != Integer.MAX_VALUE) {
+                    // Deterministic topology-based latency: access network (~4 ms) + BGP AS hops.
+                    double base = sameRouter ? 2.5 : 5.0 + bestAsPath * 6.5;
+                    return PingResult.ok(wanIp, 54, rtts(count, base, 0.35));
                 }
             }
-            if (anyRouterMatches) {
-                return formatPingLoss(target, target, count, sourceIp);
-            }
-            if (isPrivateIp(targetIp)) {
-                return formatPingLoss(target, target, count, sourceIp);
+            if (anyRouterMatches || isPrivateIp(targetIp)) {
+                return PingResult.loss(target, 64, count);
             }
         }
         return null;
+    }
+
+    private static List<Double> rtts(int count, double base, double jitter) {
+        int n = Math.max(1, count);
+        java.util.ArrayList<Double> out = new java.util.ArrayList<>(n);
+        boolean[] signs = {false, true, false, false, true};
+        for (int i = 0; i < n; i++) {
+            boolean plus = signs[i % signs.length];
+            double v = base + (plus ? jitter : (i % 3 == 0 ? 0.0 : -jitter * 0.5));
+            out.add(Math.max(0.01, Math.round(v * 100.0) / 100.0));
+        }
+        return out;
     }
 
     private static boolean isPrivateIp(long ip) {
@@ -954,37 +965,5 @@ public final class NetworkEngine {
         long b = (ip >>> 16) & 255;
         return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
                 || (a == 169 && b == 254);
-    }
-
-    private static String formatPing(String target, String ip, int count, double base, double jitter, int ttl) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("PING ").append(target).append(" (").append(ip).append("): 56 data bytes");
-        double min = Double.POSITIVE_INFINITY, max = 0, sum = 0;
-        for (int i = 1; i <= count; i++) {
-            double t = base + (i % 3) * jitter;
-            min = Math.min(min, t);
-            max = Math.max(max, t);
-            sum += t;
-            sb.append('\n').append(String.format(Locale.ROOT,
-                    "64 bytes from %s: icmp_seq=%d ttl=%d time=%.2f ms", ip, i, ttl, t));
-        }
-        sb.append("\n\n--- ").append(target).append(" ping statistics ---\n");
-        sb.append(count).append(" packets transmitted, ").append(count)
-                .append(" packets received, 0% packet loss\n");
-        sb.append(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/%.2f ms",
-                min, sum / count, max, Math.max(0.01, (max - min) / 4.0)));
-        return sb.toString();
-    }
-
-    private static String formatPingLoss(String target, String ip, int count, @Nullable String sourceIp) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("PING ").append(target).append(" (").append(ip).append("): 56 data bytes");
-        for (int i = 1; i <= count; i++) {
-            String from = sourceIp == null ? "router" : sourceIp;
-            sb.append('\n').append(from).append(" icmp_seq=").append(i).append(" Destination Host Unreachable");
-        }
-        sb.append("\n\n--- ").append(target).append(" ping statistics ---\n");
-        sb.append(count).append(" packets transmitted, 0 packets received, 100% packet loss");
-        return sb.toString();
     }
 }
