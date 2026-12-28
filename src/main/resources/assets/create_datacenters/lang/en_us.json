@@ -260,5 +260,17 @@
   "item.create_datacenters.apc_rack": "APC NetShelter SX 42U Rack",
   "tooltip.create_datacenters.apc_rack.hint": "RMB opens the perforated door, Shift+RMB with a server mounts it; no built-in switch",
   "endpoint.create_datacenters.managed_switch": "Managed switch port %s",
-  "port.create_datacenters.managed_switch": "Managed switch port %s"
+  "port.create_datacenters.managed_switch": "Managed switch port %s",
+  "category.create_datacenters.header": "SECTIONS",
+  "category.create_datacenters.all": "All",
+  "category.create_datacenters.gpus": "GPUs",
+  "category.create_datacenters.cpus": "CPUs",
+  "category.create_datacenters.memory": "Memory",
+  "category.create_datacenters.boards": "Boards",
+  "category.create_datacenters.cases": "Cases / PCs",
+  "category.create_datacenters.racks": "Racks",
+  "category.create_datacenters.switches": "Switches",
+  "category.create_datacenters.power": "Power",
+  "category.create_datacenters.cables": "Cables",
+  "category.create_datacenters.isp": "Provider"
 }

@@ -260,5 +260,17 @@
   "item.create_datacenters.apc_rack": "Стойка APC NetShelter SX 42U",
   "tooltip.create_datacenters.apc_rack.hint": "ПКМ открывает перфорированную дверь, Shift+ПКМ с сервером вставляет его; встроенного свича нет",
   "endpoint.create_datacenters.managed_switch": "порт управляемого свича %s",
-  "port.create_datacenters.managed_switch": "Порт управляемого свича %s"
+  "port.create_datacenters.managed_switch": "Порт управляемого свича %s",
+  "category.create_datacenters.header": "РАЗДЕЛЫ",
+  "category.create_datacenters.all": "Всё",
+  "category.create_datacenters.gpus": "Видеокарты",
+  "category.create_datacenters.cpus": "Процессоры",
+  "category.create_datacenters.memory": "Память",
+  "category.create_datacenters.boards": "Платы",
+  "category.create_datacenters.cases": "Корпуса",
+  "category.create_datacenters.racks": "Стойки",
+  "category.create_datacenters.switches": "Свичи",
+  "category.create_datacenters.power": "Питание",
+  "category.create_datacenters.cables": "Кабели",
+  "category.create_datacenters.isp": "Провайдер"
 }
