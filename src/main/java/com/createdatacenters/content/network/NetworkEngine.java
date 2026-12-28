@@ -1,6 +1,9 @@
 package com.createdatacenters.content.network;
 
 import com.createdatacenters.content.isp.DeviceConfig;
+import com.createdatacenters.content.network.ManagedSwitchBlock;
+import com.createdatacenters.content.network.ManagedSwitchBlockEntity;
+import com.createdatacenters.content.network.ManagedSwitchConfig;
 import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.pc.PcBlock;
@@ -12,13 +15,16 @@ import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlock;
 import com.createdatacenters.content.server.ServerBlockEntity;
 import com.createdatacenters.content.server.ServerData;
+import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.util.Ipv4Util;
 import com.createdatacenters.util.PingResult;
 import com.createdatacenters.util.RackLayout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import java.util.Locale;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
@@ -153,7 +159,7 @@ public final class NetworkEngine {
         NetworkEndpoint ontFiber = new NetworkEndpoint(Kind.ONT_FIBER, ontPos, 0);
         Set<String> seen = new LinkedHashSet<>();
         for (NetworkEndpoint olt : net.partnersOf(ontFiber)) {
-            if (olt.kind() != Kind.OLT_FIBER || deviceStack(level, olt) == null) continue;
+            if (olt.kind() != Kind.OLT_FIBER || deviceStack(level, olt) == null || !oltPortEnabled(level, olt)) continue;
             NetworkEndpoint edge = findEdgeForOlt(level, net, olt);
             if (edge == null) continue;
             for (NetworkEndpoint core : coresForEdge(level, net, edge)) {
@@ -176,23 +182,23 @@ public final class NetworkEngine {
     }
 
     /** All CPE routers reachable from an endpoint (laptop / server) through direct LAN links and switch chains. */
-    public static List<BlockPos> routersForEndpoint(NetworkData net, NetworkEndpoint start) {
+    public static List<BlockPos> routersForEndpoint(Level level, NetworkData net, NetworkEndpoint start) {
         Set<BlockPos> routers = new LinkedHashSet<>();
         Deque<SwitchDomain> domains = new ArrayDeque<>();
         Set<SwitchDomain> visited = new LinkedHashSet<>();
         for (NetworkEndpoint partner : net.partnersOf(start)) {
             if (partner.kind() == Kind.ROUTER_PORT) routers.add(partner.pos());
-            SwitchDomain d = domainOf(partner);
+            SwitchDomain d = domainOf(level, partner);
             if (d != null && visited.add(d)) domains.add(d);
         }
         while (!domains.isEmpty()) {
             SwitchDomain d = domains.poll();
-            for (NetworkEndpoint port : domainPorts(d)) {
+            for (NetworkEndpoint port : domainPorts(level, d)) {
                 for (NetworkEndpoint partner : net.partnersOf(port)) {
                     if (partner.kind() == Kind.ROUTER_PORT) {
                         routers.add(partner.pos());
                     } else {
-                        SwitchDomain other = domainOf(partner);
+                        SwitchDomain other = domainOf(level, partner);
                         if (other != null && visited.add(other)) domains.add(other);
                     }
                 }
@@ -212,7 +218,7 @@ public final class NetworkEngine {
 
     /** True when the endpoint is connected to a CPE router with a real-Internet exit. */
     public static boolean endpointHasRealInternet(Level level, NetworkData net, NetworkEndpoint endpoint) {
-        for (BlockPos routerPos : routersForEndpoint(net, endpoint)) {
+        for (BlockPos routerPos : routersForEndpoint(level, net, endpoint)) {
             if (routerHasRealInternet(level, net, routerPos)) return true;
         }
         return false;
@@ -222,7 +228,7 @@ public final class NetworkEngine {
     public static List<NetworkEndpoint> edgeOltLinks(Level level, NetworkData net, NetworkEndpoint edgeFiber) {
         List<NetworkEndpoint> out = new ArrayList<>();
         for (NetworkEndpoint olt : devicePartners(net, edgeFiber, Kind.OLT_FIBER)) {
-            if (deviceStack(level, olt) != null) out.add(olt);
+            if (deviceStack(level, olt) != null && oltPortEnabled(level, olt)) out.add(olt);
         }
         return out;
     }
@@ -276,7 +282,7 @@ public final class NetworkEngine {
     public static NetworkEndpoint findEdgeForOnt(Level level, NetworkData net, BlockPos ontPos) {
         NetworkEndpoint ontFiber = new NetworkEndpoint(Kind.ONT_FIBER, ontPos, 0);
         for (NetworkEndpoint olt : net.partnersOf(ontFiber)) {
-            if (olt.kind() != Kind.OLT_FIBER || deviceStack(level, olt) == null) continue;
+            if (olt.kind() != Kind.OLT_FIBER || deviceStack(level, olt) == null || !oltPortEnabled(level, olt)) continue;
             NetworkEndpoint edge = findEdgeForOlt(level, net, olt);
             if (edge != null) return edge;
         }
@@ -326,26 +332,79 @@ public final class NetworkEngine {
         return ontLease(level, net, ontPos);
     }
 
-    /** One broadcast domain: the built-in 8-port rack switch or one mounted 1U plain switch. */
-    private record SwitchDomain(Kind kind, BlockPos pos, int slot) {}
+    /** One broadcast domain: a built-in rack switch, plain 1U/desktop switch or one VLAN of a managed switch. */
+    private record SwitchDomain(Kind kind, BlockPos pos, int slot, String vlan) {}
 
     @Nullable
-    private static SwitchDomain domainOf(NetworkEndpoint e) {
-        if (e.kind() == Kind.SWITCH_PORT) return new SwitchDomain(Kind.SWITCH_PORT, e.pos(), -1);
+    public static ManagedSwitchConfig managedSwitchConfig(Level level, BlockPos pos, int slot) {
+        if (slot >= 0) {
+            ServerRackBlockEntity rack = ServerRackBlock.getRack(level, pos);
+            if (rack == null) return null;
+            ItemStack stack = rack.getSwitch(slot);
+            if (!RackDevices.isManagedSwitch(stack)) return null;
+            return ManagedSwitchConfig.fromStack(stack);
+        }
+        ManagedSwitchBlockEntity be = ManagedSwitchBlock.getBlockEntity(level, pos);
+        return be == null ? null : be.getData();
+    }
+
+    public static NetworkEndpoint managedSwitchEndpoint(BlockPos pos, int slot, int portIndex) {
+        if (slot >= 0) {
+            return new NetworkEndpoint(Kind.MANAGED_SWITCH_PORT, pos, RackLayout.plainSwitchPort(slot, portIndex));
+        }
+        return new NetworkEndpoint(Kind.MANAGED_SWITCH_PORT, pos, portIndex);
+    }
+
+    @Nullable
+    private static SwitchDomain domainOf(Level level, NetworkEndpoint e) {
+        if (e.kind() == Kind.SWITCH_PORT) {
+            BlockState state = level.getBlockState(e.pos());
+            if (!(state.getBlock() instanceof ServerRackBlock rack) || !rack.hasBuiltInSwitch()) return null;
+            return new SwitchDomain(Kind.SWITCH_PORT, e.pos(), -1, "");
+        }
         if (e.kind() == Kind.PLAIN_SWITCH_PORT) {
-            return new SwitchDomain(Kind.PLAIN_SWITCH_PORT, e.pos(), RackLayout.plainSwitchSlot(e.port()));
+            return new SwitchDomain(Kind.PLAIN_SWITCH_PORT, e.pos(), RackLayout.plainSwitchSlot(e.port()), "");
         }
         if (e.kind() == Kind.STANDALONE_SWITCH_PORT) {
-            return new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, e.pos(), -1);
+            return new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, e.pos(), -1, "");
+        }
+        if (e.kind() == Kind.MANAGED_SWITCH_PORT) {
+            BlockState state = level.getBlockState(e.pos());
+            if (state.getBlock() instanceof ManagedSwitchBlock) {
+                ManagedSwitchBlockEntity be = ManagedSwitchBlock.getBlockEntity(level, e.pos());
+                if (be == null) return null;
+                return new SwitchDomain(Kind.MANAGED_SWITCH_PORT, e.pos(), -1, be.getData().vlanForPort(e.port()));
+            }
+            if (state.getBlock() instanceof ServerRackBlock) {
+                int slot = RackLayout.plainSwitchSlot(e.port());
+                ServerRackBlockEntity rack = ServerRackBlock.getRack(level, e.pos());
+                if (rack == null) return null;
+                ItemStack stack = rack.getSwitch(slot);
+                if (!RackDevices.isManagedSwitch(stack)) return null;
+                int portIndex = RackLayout.plainSwitchPortIndex(e.port());
+                return new SwitchDomain(Kind.MANAGED_SWITCH_PORT, e.pos(), slot,
+                        ManagedSwitchConfig.fromStack(stack).vlanForPort(portIndex));
+            }
+            return null;
         }
         return null;
     }
 
-    private static List<NetworkEndpoint> domainPorts(SwitchDomain d) {
+    private static List<NetworkEndpoint> domainPorts(Level level, SwitchDomain d) {
         List<NetworkEndpoint> out = new ArrayList<>(8);
         if (d.kind() == Kind.STANDALONE_SWITCH_PORT) {
             for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
                 out.add(new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, d.pos(), p));
+            }
+            return out;
+        }
+        if (d.kind() == Kind.MANAGED_SWITCH_PORT) {
+            ManagedSwitchConfig cfg = managedSwitchConfig(level, d.pos, d.slot);
+            if (cfg == null) return out;
+            for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
+                if (d.vlan.equals(cfg.vlanForPort(p))) {
+                    out.add(managedSwitchEndpoint(d.pos, d.slot, p));
+                }
             }
             return out;
         }
@@ -359,7 +418,7 @@ public final class NetworkEngine {
 
     /**
      * True when the switch domain has a router LAN uplink (directly or through a chain of switches).
-     * Switches are pure L2 bridges, so all ports of chained switches form one broadcast domain.
+     * Switches are pure L2 bridges; for managed switches only ports in the same VLAN form a domain.
      */
     public static boolean domainHasInternetUplink(Level level, NetworkData net, SwitchDomain start) {
         Deque<SwitchDomain> queue = new ArrayDeque<>();
@@ -368,12 +427,12 @@ public final class NetworkEngine {
         visited.add(start);
         while (!queue.isEmpty()) {
             SwitchDomain d = queue.poll();
-            for (NetworkEndpoint port : domainPorts(d)) {
+            for (NetworkEndpoint port : domainPorts(level, d)) {
                 for (NetworkEndpoint partner : net.partnersOf(port)) {
                     if (partner.kind() == Kind.ROUTER_PORT) {
                         if (routerHasInternet(level, net, partner.pos())) return true;
                     } else {
-                        SwitchDomain other = domainOf(partner);
+                        SwitchDomain other = domainOf(level, partner);
                         if (other != null && visited.add(other)) queue.add(other);
                     }
                 }
@@ -383,15 +442,46 @@ public final class NetworkEngine {
     }
 
     public static boolean switchHasInternetUplink(Level level, NetworkData net, BlockPos rackPos) {
-        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.SWITCH_PORT, rackPos, -1));
+        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.SWITCH_PORT, rackPos, -1, ""));
     }
 
     public static boolean plainSwitchOnline(Level level, NetworkData net, BlockPos rackPos, int slot) {
-        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.PLAIN_SWITCH_PORT, rackPos, slot));
+        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.PLAIN_SWITCH_PORT, rackPos, slot, ""));
     }
 
     public static boolean standaloneSwitchOnline(Level level, NetworkData net, BlockPos pos) {
-        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, pos, -1));
+        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.STANDALONE_SWITCH_PORT, pos, -1, ""));
+    }
+
+    public static boolean managedSwitchOnline(Level level, NetworkData net, BlockPos pos, int slot, String vlan) {
+        return domainHasInternetUplink(level, net, new SwitchDomain(Kind.MANAGED_SWITCH_PORT, pos, slot, vlan));
+    }
+
+    /** True when an OLT fiber port is not disabled (0 = port down). */
+    public static boolean oltPortEnabled(Level level, NetworkEndpoint oltFiber) {
+        return oltPortLimit(level, oltFiber) != 0;
+    }
+
+    public static int oltPortLimit(Level level, NetworkEndpoint oltFiber) {
+        if (oltFiber.kind() != Kind.OLT_FIBER) return -1;
+        ServerRackBlockEntity rack = ServerRackBlock.getRack(level, oltFiber.pos());
+        if (rack == null) return -1;
+        ItemStack stack = rack.getDevice(RackDevices.deviceIndexFromPort(oltFiber.port()));
+        if (RackDevices.kindOf(stack) != RackDevices.DeviceKind.OLT) return -1;
+        return DeviceConfig.getOltPortLimit(stack, RackDevices.fiberPortFromPort(oltFiber.port()));
+    }
+
+    /** Effective WAN speed limit (Mbps) at an ONT path: min positive OLT port limit, -1 unlimited, 0 offline. */
+    public static int ontSpeedLimitMbps(Level level, NetworkData net, BlockPos ontPos) {
+        NetworkEndpoint ont = new NetworkEndpoint(Kind.ONT_FIBER, ontPos, 0);
+        int best = -1;
+        for (NetworkEndpoint olt : net.partnersOf(ont)) {
+            if (olt.kind() != Kind.OLT_FIBER || deviceStack(level, olt) == null) continue;
+            int limit = oltPortLimit(level, olt);
+            if (limit == 0) return 0;
+            if (limit > 0 && (best < 0 || limit < best)) best = limit;
+        }
+        return best;
     }
 
     public static boolean isMountedServerOnline(Level level, NetworkData net, BlockPos rackPos, int slot) {
@@ -403,6 +493,9 @@ public final class NetworkEngine {
                 if (plainSwitchOnline(level, net, rackPos, RackLayout.plainSwitchSlot(partner.port()))) return true;
             } else if (partner.kind() == Kind.ROUTER_PORT) {
                 if (routerHasInternet(level, net, partner.pos())) return true;
+            } else if (partner.kind() == Kind.MANAGED_SWITCH_PORT) {
+                SwitchDomain d = domainOf(level, partner);
+                if (d != null && domainHasInternetUplink(level, net, d)) return true;
             }
         }
         return false;
@@ -412,6 +505,10 @@ public final class NetworkEngine {
         NetworkEndpoint server = new NetworkEndpoint(Kind.SERVER, pos, -1);
         for (NetworkEndpoint partner : net.partnersOf(server)) {
             if (partner.kind() == Kind.ROUTER_PORT && routerHasInternet(level, net, partner.pos())) return true;
+            if (partner.kind() == Kind.MANAGED_SWITCH_PORT) {
+                SwitchDomain d = domainOf(level, partner);
+                if (d != null && domainHasInternetUplink(level, net, d)) return true;
+            }
         }
         return false;
     }
@@ -435,6 +532,9 @@ public final class NetworkEngine {
                 if (plainSwitchOnline(level, net, partner.pos(), RackLayout.plainSwitchSlot(partner.port()))) return true;
             } else if (partner.kind() == Kind.STANDALONE_SWITCH_PORT) {
                 if (standaloneSwitchOnline(level, net, partner.pos())) return true;
+            } else if (partner.kind() == Kind.MANAGED_SWITCH_PORT) {
+                SwitchDomain d = domainOf(level, partner);
+                if (d != null && domainHasInternetUplink(level, net, d)) return true;
             }
         }
         return false;
@@ -523,7 +623,7 @@ public final class NetworkEngine {
         if (host.startsWith("[") && host.endsWith("]") && host.length() > 2) host = host.substring(1, host.length() - 1);
         if (port < 1 || port > 65535) return SshResolution.fail("ssh: invalid port");
         NetworkEndpoint laptop = computerEndpoint(level, laptopPos);
-        List<BlockPos> routers = routersForEndpoint(net, laptop);
+        List<BlockPos> routers = routersForEndpoint(level, net, laptop);
         if (routers.isEmpty()) {
             return SshResolution.fail("ssh: connect to host " + host + " port " + port + ": Network is unreachable");
         }
@@ -633,7 +733,7 @@ public final class NetworkEngine {
             NetworkEndpoint lan = new NetworkEndpoint(Kind.ROUTER_PORT, routerPos, port);
             for (NetworkEndpoint partner : net.partnersOf(lan)) {
                 String desc = switch (partner.kind()) {
-                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT, MANAGED_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
                     case PC -> "pc@" + partner.pos().toShortString();
@@ -680,14 +780,14 @@ public final class NetworkEngine {
         for (int p = 0; p < 4; p++) {
             NetworkEndpoint lan = new NetworkEndpoint(Kind.ROUTER_PORT, routerPos, p);
             for (NetworkEndpoint partner : net.partnersOf(lan)) {
-                collectLanDevice(partner, found, domains, visitedDomains);
+                collectLanDevice(level, partner, found, domains, visitedDomains);
             }
         }
         while (!domains.isEmpty()) {
             SwitchDomain d = domains.poll();
-            for (NetworkEndpoint port : domainPorts(d)) {
+            for (NetworkEndpoint port : domainPorts(level, d)) {
                 for (NetworkEndpoint partner : net.partnersOf(port)) {
-                    collectLanDevice(partner, found, domains, visitedDomains);
+                    collectLanDevice(level, partner, found, domains, visitedDomains);
                 }
             }
         }
@@ -739,7 +839,7 @@ public final class NetworkEngine {
      */
     @Nullable
     public static IpConfig ipConfigForEndpoint(Level level, NetworkData net, NetworkEndpoint endpoint) {
-        for (BlockPos routerPos : routersForEndpoint(net, endpoint)) {
+        for (BlockPos routerPos : routersForEndpoint(level, net, endpoint)) {
             LanDevice device = null;
             for (LanDevice d : routerLanDevices(level, net, routerPos)) {
                 if (d.endpoint().equals(endpoint)) {
@@ -767,13 +867,13 @@ public final class NetworkEngine {
         return null;
     }
 
-    private static void collectLanDevice(NetworkEndpoint ep, Set<NetworkEndpoint> found, Deque<SwitchDomain> domains,
+    private static void collectLanDevice(Level level, NetworkEndpoint ep, Set<NetworkEndpoint> found, Deque<SwitchDomain> domains,
                                          Set<SwitchDomain> visitedDomains) {
         if (ep.kind() == Kind.SERVER || ep.kind() == Kind.LAPTOP || ep.kind() == Kind.PC) {
             found.add(ep);
             return;
         }
-        SwitchDomain d = domainOf(ep);
+        SwitchDomain d = domainOf(level, ep);
         if (d != null && visitedDomains.add(d)) domains.add(d);
     }
 
@@ -803,7 +903,7 @@ public final class NetworkEngine {
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
                     case PC -> "pc@" + partner.pos().toShortString();
-                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT, MANAGED_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
                 out.add("  port " + (p + 1) + " -> " + desc);
@@ -833,13 +933,57 @@ public final class NetworkEngine {
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
                     case PC -> "pc@" + partner.pos().toShortString();
-                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
+                    case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT, MANAGED_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
                 out.add("  port " + (p + 1) + " -> " + desc);
             }
         }
         if (used == 0) out.add("  (no cables connected)");
+        return out;
+    }
+
+    /** Status + VLAN table for a managed 8-port switch (desktop block or mounted 19" 1U item). */
+    public static List<String> managedSwitchLines(Level level, NetworkData net, BlockPos pos, int slot) {
+        ManagedSwitchConfig cfg = managedSwitchConfig(level, pos, slot);
+        if (cfg == null) cfg = new ManagedSwitchConfig();
+        List<String> out = new ArrayList<>();
+        out.add("Type: managed 8-port Ethernet switch" + (slot >= 0 ? " (19\" 1U)" : " (desktop)"));
+        out.add("VLANs:");
+        if (cfg.vlans().isEmpty()) {
+            out.add("  (none - all ports are in the default VLAN)");
+        } else {
+            for (Map.Entry<String, Integer> e : cfg.vlans().entrySet()) {
+                out.add("  " + e.getKey() + ": ports " + ManagedSwitchConfig.encodePorts(e.getValue()));
+            }
+        }
+        int def = cfg.unassignedMask();
+        out.add("Default / not in VLAN: " + (def == 0 ? "none" : "ports " + ManagedSwitchConfig.encodePorts(def)));
+        out.add("");
+        out.add("Ports:");
+        for (int p = 0; p < ManagedSwitchConfig.PORTS; p++) {
+            String vlan = cfg.vlanForPort(p);
+            NetworkEndpoint ep = managedSwitchEndpoint(pos, slot, p);
+            List<NetworkEndpoint> partners = net.partnersOf(ep);
+            String link = "(empty)";
+            if (!partners.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (NetworkEndpoint partner : partners) {
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append((switch (partner.kind()) {
+                        case ROUTER_PORT -> "router@" + partner.pos().toShortString();
+                        case SERVER -> "server@" + partner.pos().toShortString();
+                        case LAPTOP -> "laptop@" + partner.pos().toShortString();
+                        case PC -> "pc@" + partner.pos().toShortString();
+                        case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT, MANAGED_SWITCH_PORT ->
+                                "switch@" + partner.pos().toShortString();
+                        default -> partner.describe().getString();
+                    }));
+                }
+                link = sb.toString();
+            }
+            out.add("  port " + (p + 1) + " [" + (vlan.isEmpty() ? "default" : vlan) + "] -> " + link);
+        }
         return out;
     }
 
@@ -896,7 +1040,7 @@ public final class NetworkEngine {
             return PingResult.ok(sourceIp, 64, rtts(count, 0.05, 0.01));
         }
 
-        List<BlockPos> routers = routersForEndpoint(net, source);
+        List<BlockPos> routers = routersForEndpoint(level, net, source);
         if (routers.isEmpty()) {
             return PingResult.error("ping: connect: Network is unreachable (no LAN cable to a router)");
         }

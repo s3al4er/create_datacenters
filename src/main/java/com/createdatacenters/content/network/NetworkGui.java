@@ -62,6 +62,96 @@ public final class NetworkGui {
         PacketDistributor.sendToPlayer(player, new GuiSyncPayload(GuiSyncPayload.TYPE_SWITCH, pos, slot, 0, lines, List.of(), message));
     }
 
+    public static void openManagedSwitchScreen(Player player, Level level, BlockPos pos, int slot) {
+        if (!(player instanceof ServerPlayer sp)) return;
+        sendManagedSwitch(sp, level, pos, slot, "");
+    }
+
+    private static void sendManagedSwitch(ServerPlayer player, Level level, BlockPos pos, int slot, String message) {
+        NetworkData net = NetworkData.get(level);
+        List<String> lines = NetworkEngine.managedSwitchLines(level, net, pos, slot);
+        PacketDistributor.sendToPlayer(player,
+                new GuiSyncPayload(GuiSyncPayload.TYPE_MANAGED_SWITCH, pos, slot, 0, lines, List.of(), message));
+    }
+
+    private static void handleManagedSwitchAction(GuiActionPayload action, ServerPlayer player) {
+        Level level = player.level();
+        BlockPos pos = action.pos();
+        int slot = action.slot();
+        ManagedSwitchConfig cfg;
+        ItemStack rackStack = null;
+        ServerRackBlockEntity rack = null;
+        ManagedSwitchBlockEntity be = null;
+        if (slot >= 0) {
+            rack = ServerRackBlock.getRack(level, pos);
+            if (rack == null) return;
+            rackStack = rack.getSwitch(slot);
+            if (!RackDevices.isManagedSwitch(rackStack)) return;
+            cfg = ManagedSwitchConfig.fromStack(rackStack);
+        } else {
+            be = ManagedSwitchBlock.getBlockEntity(level, pos);
+            if (be == null) return;
+            cfg = be.getData();
+        }
+        if (action.action() == 2) {
+            sendManagedSwitch(player, level, pos, slot, "");
+            return;
+        }
+        if (action.action() == 0) {
+            List<String> v = pad(action.values(), 2);
+            String name = v.get(0).trim();
+            List<Integer> ports = ManagedSwitchConfig.parsePorts(v.get(1));
+            if (!name.matches("[\\p{L}\\p{N}_.-]{1,24}")) {
+                sendManagedSwitch(player, level, pos, slot, "Invalid VLAN name (1-24 letters/digits/._- only)");
+                return;
+            }
+            if (ports.isEmpty()) {
+                sendManagedSwitch(player, level, pos, slot, "Specify ports 1..8, e.g. 2,5");
+                return;
+            }
+            if (slot >= 0) cfg = ManagedSwitchConfig.fromStack(rackStack);
+            cfg.setVlan(name, ports);
+            if (slot >= 0) {
+                cfg.writeToStack(rackStack);
+                rack.markChanged();
+            } else {
+                be.markChanged();
+            }
+            NetworkData.broadcast(level);
+            sendManagedSwitch(player, level, pos, slot, "Saved VLAN " + name + " (ports " + ManagedSwitchConfig.encodePorts(portsMask(ports)) + ")");
+            return;
+        }
+        if (action.action() == 1) {
+            List<String> v = pad(action.values(), 1);
+            String name = v.get(0).trim();
+            if (name.isEmpty()) {
+                sendManagedSwitch(player, level, pos, slot, "Enter VLAN name to remove");
+                return;
+            }
+            boolean removed = cfg.removeVlan(name);
+            if (slot >= 0) {
+                cfg.writeToStack(rackStack);
+                rack.markChanged();
+            } else {
+                be.markChanged();
+            }
+            if (removed) NetworkData.broadcast(level);
+            sendManagedSwitch(player, level, pos, slot, removed ? "Removed VLAN " + name : "VLAN not found: " + name);
+            return;
+        }
+        sendManagedSwitch(player, level, pos, slot, "");
+    }
+
+    private static String limitText(int limit) {
+        return limit < 0 ? "unlimited" : (limit == 0 ? "DISABLED" : limit + " Mbps");
+    }
+
+    private static int portsMask(List<Integer> ports) {
+        int mask = 0;
+        for (int p : ports) if (p >= 0 && p < ManagedSwitchConfig.PORTS) mask |= 1 << p;
+        return mask;
+    }
+
     public static void openDeviceScreen(Player player, Level level, BlockPos rackPos, int slot, int sub) {
         if (!(player instanceof ServerPlayer sp)) return;
         ServerRackBlockEntity rack = ServerRackBlock.getRack(level, rackPos);
@@ -312,10 +402,40 @@ public final class NetworkGui {
             case GuiSyncPayload.TYPE_OLT -> {
                 ServerRackBlockEntity rack = ServerRackBlock.getRack(level, action.pos());
                 if (rack == null) return;
-                List<String> v = pad(action.values(), 0);
-                sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(), "", v);
+                int index = RackLayout.deviceIndex(action.slot(), action.sub());
+                ItemStack stack = rack.getDevice(index);
+                if (RackDevices.kindOf(stack) != RackDevices.DeviceKind.OLT) return;
+                if (action.action() == 1) {
+                    sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(), "", null);
+                    return;
+                }
+                if (action.action() != 0) {
+                    sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(), "", null);
+                    return;
+                }
+                List<String> v = pad(action.values(), 4);
+                int[] parsed = new int[4];
+                for (int i = 0; i < 4; i++) {
+                    try {
+                        parsed[i] = Integer.parseInt(v.get(i).trim());
+                    } catch (NumberFormatException e) {
+                        sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(),
+                                "Invalid number for port " + (i + 1) + " (use -1, 0 or Mbps)", v);
+                        return;
+                    }
+                    if (parsed[i] < -1 || parsed[i] > 10_000_000) {
+                        sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(),
+                                "Port " + (i + 1) + ": value must be -1 (unlimited), 0 (disabled) or positive Mbps", v);
+                        return;
+                    }
+                }
+                for (int i = 0; i < 4; i++) DeviceConfig.setOltPortLimit(stack, i, parsed[i]);
+                rack.markChanged();
+                NetworkData.broadcast(level);
+                sendDevice(player, level, GuiSyncPayload.TYPE_OLT, action.pos(), action.slot(), action.sub(), "Saved", null);
             }
             case GuiSyncPayload.TYPE_SWITCH -> sendSwitch(player, level, action.pos(), action.slot(), "");
+            case GuiSyncPayload.TYPE_MANAGED_SWITCH -> handleManagedSwitchAction(action, player);
         }
     }
 
@@ -344,8 +464,10 @@ public final class NetworkGui {
             online = NetworkEngine.ontOnline(level, net, ontPos);
             wanIp = NetworkEngine.ontLease(level, net, ontPos);
         }
+        int wanLimit = ontPos != null ? NetworkEngine.ontSpeedLimitMbps(level, net, ontPos) : -1;
         lines.add("WAN: " + (ontPos != null ? "ONT " + ontPos.toShortString() : "no link")
-                + " | Public IP: " + (wanIp == null ? "none" : wanIp) + " | Internet: " + (online ? "UP" : "DOWN"));
+                + " | Public IP: " + (wanIp == null ? "none" : wanIp) + " | Internet: " + (online ? "UP" : "DOWN")
+                + (ontPos != null ? " | Speed: " + limitText(wanLimit) : ""));
         RouterBlockEntity be = level.getBlockEntity(pos) instanceof RouterBlockEntity router ? router : null;
         String subnet = be != null ? be.getLanSubnet() : "192.168.1.1/24";
         List<NetworkEngine.LanDevice> devices = NetworkEngine.routerLanDevices(level, net, pos);
@@ -480,15 +602,34 @@ public final class NetworkGui {
                 NetworkEndpoint edge = NetworkEngine.findEdgeForOlt(level, net, olt);
                 lines.add("Edge uplink: " + (edge == null ? "none" : edge.pos().toShortString()));
                 lines.add("Edge status: " + (edge != null && NetworkEngine.edgeOnline(level, net, edge) ? "UP" : "DOWN"));
+                int[] limits = DeviceConfig.getOltPortLimits(stack);
+                lines.add("");
+                lines.add("Port speed limits (Mbps; -1 = unlimited, 0 = disabled):");
+                for (int fp = 0; fp < 4; fp++) {
+                    String lim = limits[fp] < 0 ? "unlimited" : (limits[fp] == 0 ? "DISABLED" : limits[fp] + " Mbps");
+                    lines.add("  port " + (fp + 1) + ": " + lim);
+                }
                 lines.add("");
                 lines.add("Connected ONTs:");
-                List<String> onts = new ArrayList<>();
-                for (NetworkEndpoint ont : NetworkEngine.devicePartners(net, olt, Kind.ONT_FIBER)) {
-                    onts.add("ONT at " + ont.pos().toShortString() + " -> " + (NetworkEngine.ontOnline(level, net, ont.pos()) ? "UP" : "DOWN"));
+                int deviceIndex = RackLayout.deviceIndex(slot, sub);
+                boolean anyOnt = false;
+                for (int fp = 0; fp < 4; fp++) {
+                    NetworkEndpoint portEp = new NetworkEndpoint(Kind.OLT_FIBER, rackPos,
+                            RackDevices.encodeFiberPort(deviceIndex, fp));
+                    for (NetworkEndpoint ont : net.partnersOf(portEp)) {
+                        if (ont.kind() != Kind.ONT_FIBER) continue;
+                        anyOnt = true;
+                        boolean up = limits[fp] != 0 && NetworkEngine.ontOnline(level, net, ont.pos());
+                        lines.add("  port " + (fp + 1) + " -> ONT at " + ont.pos().toShortString() + " -> " + (up ? "UP" : "DOWN"));
+                    }
                 }
-                if (onts.isEmpty()) onts.add("No ONTs connected");
-                lines.addAll(onts);
-                values = overrideValues != null ? overrideValues : List.of();
+                if (!anyOnt) lines.add("No ONTs connected");
+                if (overrideValues != null) {
+                    values = overrideValues;
+                } else {
+                    values = new ArrayList<>();
+                    for (int limit : limits) values.add(String.valueOf(limit));
+                }
             }
         }
         PacketDistributor.sendToPlayer(player, new GuiSyncPayload(type, rackPos, slot, sub, lines, values, message));
@@ -772,7 +913,9 @@ public final class NetworkGui {
         boolean lan = !net.partnersOf(new NetworkEndpoint(Kind.ONT_LAN, pos, 0)).isEmpty();
         String ip = NetworkEngine.ontLease(level, net, pos);
         boolean up = NetworkEngine.ontOnline(level, net, pos);
+        int limit = NetworkEngine.ontSpeedLimitMbps(level, net, pos);
         return Component.translatable("message.create_datacenters.ont_status",
-                fiber ? "UP" : "down", lan ? "UP" : "down", ip == null ? "-" : ip, up ? "UP" : "DOWN");
+                fiber ? "UP" : "down", lan ? "UP" : "down", ip == null ? "-" : ip, up ? "UP" : "DOWN")
+                .copy().append(Component.literal(" | Speed: " + limitText(limit)));
     }
 }

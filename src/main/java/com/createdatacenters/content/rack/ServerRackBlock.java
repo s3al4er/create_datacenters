@@ -170,9 +170,18 @@ public class ServerRackBlock extends BaseEntityBlock {
         return buildLoot(state, be instanceof ServerRackBlockEntity rack ? rack : null);
     }
 
-    private static List<ItemStack> buildLoot(BlockState state, @Nullable ServerRackBlockEntity rack) {
+    /** True for the original rack with the built-in 8-port switch head; APC NetShelter has none. */
+    public boolean hasBuiltInSwitch() {
+        return true;
+    }
+
+    protected ItemStack rackDropItem() {
+        return new ItemStack(CDItems.SERVER_RACK.get());
+    }
+
+    protected List<ItemStack> buildLoot(BlockState state, @Nullable ServerRackBlockEntity rack) {
         List<ItemStack> loot = new ArrayList<>();
-        loot.add(new ItemStack(CDItems.SERVER_RACK.get()));
+        loot.add(rackDropItem());
         if (rack != null) {
             rack.collectServers(loot);
             rack.collectDevices(loot);
@@ -255,7 +264,11 @@ public class ServerRackBlock extends BaseEntityBlock {
                 && y >= RackLayout.RACK_BOTTOM_PX && y <= RackLayout.RACK_TOP_PX) {
             int unit = RackLayout.rackUnitAtPx(y);
             if (!rack.getSwitch(unit).isEmpty()) {
-                NetworkGui.openSwitchScreen(player, level, lowerPos, unit);
+                if (RackDevices.isManagedSwitch(rack.getSwitch(unit))) {
+                    NetworkGui.openManagedSwitchScreen(player, level, lowerPos, unit);
+                } else {
+                    NetworkGui.openSwitchScreen(player, level, lowerPos, unit);
+                }
                 return; // clicked a mounted 1U switch: never toggles the door
             }
             int slot = RackLayout.slotAt(y / 16.0);
@@ -426,7 +439,7 @@ public class ServerRackBlock extends BaseEntityBlock {
         if (!(lowerState.getBlock() instanceof ServerRackBlock)) return InteractionResult.PASS;
         ServerRackBlockEntity rack = getRack(level, lowerPos);
         if (rack == null) return InteractionResult.PASS;
-        boolean plainSwitch = RackDevices.isPlainSwitch(stack);
+        boolean plainSwitch = RackDevices.isRackSwitch(stack);
         if (!plainSwitch && RackDevices.kindOf(stack) == null) return InteractionResult.PASS;
         if (level.isClientSide) return InteractionResult.SUCCESS;
 

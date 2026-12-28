@@ -250,5 +250,15 @@
   "message.create_datacenters.usb_port_busy": "That USB port is already in use",
   "message.create_datacenters.usb_too_far": "USB cable is too long (max 32 blocks per segment)",
   "message.create_datacenters.usb_cleared": "USB cable unplugged",
-  "message.create_datacenters.usb_no_port": "Aim at a USB port (the keyboard or the back of the PC)"
+  "message.create_datacenters.usb_no_port": "Aim at a USB port (the keyboard or the back of the PC)",
+  "block.create_datacenters.managed_switch": "Managed Ethernet Switch (Desktop)",
+  "item.create_datacenters.managed_switch": "Managed Ethernet Switch (Desktop)",
+  "item.create_datacenters.managed_switch_1u": "Managed Ethernet Switch (19\" 1U)",
+  "tooltip.create_datacenters.managed_switch.hint": "RMB opens VLAN configuration; 8 LAN ports, ports are grouped into named VLANs",
+  "tooltip.create_datacenters.managed_switch_1u.hint": "Shift+RMB to mount in a rack; managed 8-port switch with VLANs (click in rack to configure)",
+  "block.create_datacenters.apc_rack": "APC NetShelter SX 42U Rack",
+  "item.create_datacenters.apc_rack": "APC NetShelter SX 42U Rack",
+  "tooltip.create_datacenters.apc_rack.hint": "RMB opens the perforated door, Shift+RMB with a server mounts it; no built-in switch",
+  "endpoint.create_datacenters.managed_switch": "Managed switch port %s",
+  "port.create_datacenters.managed_switch": "Managed switch port %s"
 }

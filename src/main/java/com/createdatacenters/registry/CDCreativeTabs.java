@@ -50,6 +50,9 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.ISP_OLT.get());
                 output.accept(CDItems.ETHERNET_SWITCH.get());
                 output.accept(CDItems.STANDALONE_SWITCH.get());
+                output.accept(CDItems.MANAGED_SWITCH.get());
+                output.accept(CDItems.MANAGED_SWITCH_1U.get());
+                output.accept(CDItems.APC_RACK.get());
                 output.accept(CDItems.FIBER_CABLE.get());
                 output.accept(CDItems.CABLE_HOLDER.get());
                 output.accept(CDItems.CABLE_CUTTER.get());

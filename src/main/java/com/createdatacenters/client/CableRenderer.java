@@ -10,6 +10,7 @@ import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.network.ManagedSwitchBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkHelper;
 import com.createdatacenters.content.network.RouterBlock;
@@ -228,6 +229,23 @@ public final class CableRenderer {
                 y = RackLayout.rackPlainSwitchBottomPx(unit) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5f;
                 z = 1.5f;
             }
+            case MANAGED_SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) {
+                    facing = state.getValue(ServerRackBlock.FACING);
+                    int unit = RackLayout.plainSwitchSlot(e.port());
+                    int portIndex = RackLayout.plainSwitchPortIndex(e.port());
+                    x = 3.5f + 1.25f * portIndex;
+                    y = RackLayout.rackPlainSwitchBottomPx(unit) + RackLayout.PLAIN_SWITCH_HEIGHT_PX * 0.5f;
+                    z = 1.5f;
+                } else if (state.getBlock() instanceof ManagedSwitchBlock) {
+                    facing = state.getValue(ManagedSwitchBlock.FACING);
+                    x = 3.5f + 1.25f * Math.max(0, Math.min(7, e.port()));
+                    y = 2.0f;
+                    z = 13.0f;
+                } else {
+                    return null;
+                }
+            }
             case STANDALONE_SWITCH_PORT -> {
                 if (state.getBlock() instanceof StandaloneSwitchBlock) facing = state.getValue(StandaloneSwitchBlock.FACING);
                 x = 3.5f + 1.25f * Math.max(0, Math.min(7, e.port()));
@@ -344,6 +362,19 @@ public final class CableRenderer {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
                 dx = 0f;
                 dz = -1f;
+            }
+            case MANAGED_SWITCH_PORT -> {
+                if (state.getBlock() instanceof ServerRackBlock) {
+                    facing = state.getValue(ServerRackBlock.FACING);
+                    dx = 0f;
+                    dz = -1f;
+                } else if (state.getBlock() instanceof ManagedSwitchBlock) {
+                    facing = state.getValue(ManagedSwitchBlock.FACING);
+                    dx = 0f;
+                    dz = 1f;
+                } else {
+                    return null;
+                }
             }
             case STANDALONE_SWITCH_PORT -> {
                 if (state.getBlock() instanceof StandaloneSwitchBlock) facing = state.getValue(StandaloneSwitchBlock.FACING);

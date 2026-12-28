@@ -1,6 +1,7 @@
 package com.createdatacenters.client;
 
 import com.createdatacenters.CreateDatacenters;
+import com.createdatacenters.content.rack.ApcRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlock;
@@ -30,8 +31,12 @@ import net.minecraft.world.phys.AABB;
 public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEntity> {
     private static final ResourceLocation DOOR_TEXTURE = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/rack_door.png");
     private static final ResourceLocation FRAME_TEXTURE = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/rack_frame.png");
+    private static final ResourceLocation APC_DOOR_TEXTURE = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/apc_rack_door.png");
+    private static final ResourceLocation APC_FRAME_TEXTURE = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/apc_rack_frame.png");
     private static final RenderType DOOR_RENDER_TYPE = RenderType.entityCutoutNoCull(DOOR_TEXTURE);
     private static final RenderType FRAME_RENDER_TYPE = RenderType.entityCutoutNoCull(FRAME_TEXTURE);
+    private static final RenderType APC_DOOR_RENDER_TYPE = RenderType.entityCutoutNoCull(APC_DOOR_TEXTURE);
+    private static final RenderType APC_FRAME_RENDER_TYPE = RenderType.entityCutoutNoCull(APC_FRAME_TEXTURE);
 
     private final BlockRenderDispatcher blockRenderer;
     private final ItemModelShaper itemModels;
@@ -104,19 +109,23 @@ public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEn
         }
 
         // --- mesh door ------------------------------------------------------------------------
-        renderDoor(pose, buffers, open, facing, packedLight, packedOverlay);
+        boolean apc = state.getBlock() instanceof ApcRackBlock;
+        RenderType doorType = apc ? APC_DOOR_RENDER_TYPE : DOOR_RENDER_TYPE;
+        RenderType frameType = apc ? APC_FRAME_RENDER_TYPE : FRAME_RENDER_TYPE;
+        renderDoor(pose, buffers, open, facing, packedLight, packedOverlay, doorType, frameType);
 
         pose.popPose();
 
         if (buffers instanceof MultiBufferSource.BufferSource source) {
             if (anyServer) source.endBatch(RenderType.cutout());
-            source.endBatch(DOOR_RENDER_TYPE);
-            source.endBatch(FRAME_RENDER_TYPE);
+            source.endBatch(doorType);
+            source.endBatch(frameType);
         }
 
     }
 
-    private static void renderDoor(PoseStack pose, MultiBufferSource buffers, boolean open, Direction facing, int light, int overlay) {
+    private static void renderDoor(PoseStack pose, MultiBufferSource buffers, boolean open, Direction facing, int light, int overlay,
+                                   RenderType doorType, RenderType frameType) {
         float yaw = -facing.toYRot() + (open ? RackLayout.DOOR_OPEN_DEGREES : 0.0f);
         pose.pushPose();
         pose.translate(RackLayout.px(RackLayout.DOOR_HINGE_X_PX), 0.0f, RackLayout.px(RackLayout.DOOR_HINGE_Z_PX));
@@ -128,7 +137,7 @@ public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEn
         float z1 = RackLayout.px(0.22f);
 
         // Door frame bars + handle
-        VertexConsumer frame = buffers.getBuffer(FRAME_RENDER_TYPE);
+        VertexConsumer frame = buffers.getBuffer(frameType);
         QuadBoxes.box(pose, frame, RackLayout.px(0.0f), RackLayout.px(2.6f), z0, RackLayout.px(0.45f), RackLayout.px(30.6f), z1, yaw, light, overlay);       // left stile
         QuadBoxes.box(pose, frame, RackLayout.px(11.45f), RackLayout.px(2.6f), z0, RackLayout.px(11.9f), RackLayout.px(30.6f), z1, yaw, light, overlay);    // right stile
         QuadBoxes.box(pose, frame, RackLayout.px(0.45f), RackLayout.px(2.6f), z0, RackLayout.px(11.45f), RackLayout.px(3.05f), z1, yaw, light, overlay);    // bottom rail
@@ -137,7 +146,7 @@ public class ServerRackRenderer implements BlockEntityRenderer<ServerRackBlockEn
         QuadBoxes.box(pose, frame, RackLayout.px(11.0f), RackLayout.px(14.3f), z1, RackLayout.px(11.45f), RackLayout.px(19.7f), RackLayout.px(0.7f), yaw, light, overlay); // handle
 
         // Perforated mesh (cutout texture, visible from both sides)
-        VertexConsumer mesh = buffers.getBuffer(DOOR_RENDER_TYPE);
+        VertexConsumer mesh = buffers.getBuffer(doorType);
         float mx0 = RackLayout.px(0.45f);
         float mx1 = RackLayout.px(11.45f);
         float my0 = RackLayout.px(3.05f);

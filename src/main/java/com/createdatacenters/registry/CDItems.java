@@ -3,6 +3,7 @@ package com.createdatacenters.registry;
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.HintBlockItem;
 import com.createdatacenters.content.isp.RackDeviceItem;
+import com.createdatacenters.content.network.ManagedSwitchBlock;
 import com.createdatacenters.content.network.CableCutterItem;
 import com.createdatacenters.content.network.FiberCableItem;
 import com.createdatacenters.content.network.HdmiCableItem;
@@ -103,6 +104,18 @@ public final class CDItems {
 
     public static final DeferredItem<UsbCableItem> USB_CABLE = ITEMS.registerItem("usb_cable",
             UsbCableItem::new, new Item.Properties().stacksTo(16));
+
+    public static final DeferredItem<HintBlockItem> MANAGED_SWITCH = ITEMS.registerItem("managed_switch",
+            props -> new HintBlockItem(CDBlocks.MANAGED_SWITCH.get(), "tooltip.create_datacenters.managed_switch.hint", props),
+            new Item.Properties().stacksTo(16));
+
+    public static final DeferredItem<RackDeviceItem> MANAGED_SWITCH_1U = ITEMS.registerItem("managed_switch_1u",
+            props -> new RackDeviceItem(props, "tooltip.create_datacenters.managed_switch_1u.hint"),
+            new Item.Properties().stacksTo(8));
+
+    public static final DeferredItem<HintBlockItem> APC_RACK = ITEMS.registerItem("apc_rack",
+            props -> new HintBlockItem(CDBlocks.APC_RACK.get(), "tooltip.create_datacenters.apc_rack.hint", props),
+            new Item.Properties().stacksTo(4));
 
     public static final DeferredItem<FiberCableItem> FIBER_CABLE = ITEMS.registerItem("fiber_cable",
             FiberCableItem::new, new Item.Properties().stacksTo(16));

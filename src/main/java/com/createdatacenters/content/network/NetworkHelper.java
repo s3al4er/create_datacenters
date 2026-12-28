@@ -155,6 +155,13 @@ public final class NetworkHelper {
             int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
             return new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, pos, port);
         }
+        if (state.getBlock() instanceof ManagedSwitchBlock) {
+            Direction facing = state.getValue(ManagedSwitchBlock.FACING);
+            if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
+            float[] m = RackLayout.toModelPx(pos, hitLocation, facing);
+            int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
+            return new NetworkEndpoint(Kind.MANAGED_SWITCH_PORT, pos, port);
+        }
         if (state.getBlock() instanceof PcBlock) {
             if (!state.getValue(PcBlock.CLOSED)) return null;
             Direction facing = state.getValue(PcBlock.FACING);
@@ -180,7 +187,8 @@ public final class NetworkHelper {
                 Direction facing = lowerState.getValue(ServerRackBlock.FACING);
                 if (clickedFace != facing && clickedFace != facing.getOpposite()) return null;
                 float[] m = RackLayout.toModelPx(lowerPos, hitLocation, facing);
-                if (m[1] >= RackLayout.SWITCH_PORT_Y_MIN_PX) {
+                ServerRackBlock rackBlock = (ServerRackBlock) lowerState.getBlock();
+                if (rackBlock.hasBuiltInSwitch() && m[1] >= RackLayout.SWITCH_PORT_Y_MIN_PX) {
                     return new NetworkEndpoint(Kind.SWITCH_PORT, lowerPos, RackLayout.switchPortAt(m[0]));
                 }
                 ServerRackBlockEntity rack = ServerRackBlock.getRack(level, lowerPos);
@@ -190,7 +198,9 @@ public final class NetworkHelper {
                     float uBottom = RackLayout.rackPlainSwitchBottomPx(unit);
                     if (m[1] >= uBottom && m[1] <= uBottom + RackLayout.PLAIN_SWITCH_HEIGHT_PX) {
                         int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
-                        return new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, lowerPos, RackLayout.plainSwitchPort(unit, port));
+                        Kind switchKind = com.createdatacenters.content.isp.RackDevices.isManagedSwitch(rack.getSwitch(unit))
+                                ? Kind.MANAGED_SWITCH_PORT : Kind.PLAIN_SWITCH_PORT;
+                        return new NetworkEndpoint(switchKind, lowerPos, RackLayout.plainSwitchPort(unit, port));
                     }
                 }
                 int slot = RackLayout.slotAt(m[1] / 16.0);
@@ -235,8 +245,8 @@ public final class NetworkHelper {
         Kind kb = b.kind();
         boolean rackSwitchA = ka == Kind.SWITCH_PORT || ka == Kind.PLAIN_SWITCH_PORT;
         boolean rackSwitchB = kb == Kind.SWITCH_PORT || kb == Kind.PLAIN_SWITCH_PORT;
-        boolean switchKindA = rackSwitchA || ka == Kind.STANDALONE_SWITCH_PORT;
-        boolean switchKindB = rackSwitchB || kb == Kind.STANDALONE_SWITCH_PORT;
+        boolean switchKindA = rackSwitchA || ka == Kind.STANDALONE_SWITCH_PORT || ka == Kind.MANAGED_SWITCH_PORT;
+        boolean switchKindB = rackSwitchB || kb == Kind.STANDALONE_SWITCH_PORT || kb == Kind.MANAGED_SWITCH_PORT;
         boolean clientA = ka == Kind.SERVER || ka == Kind.LAPTOP || ka == Kind.PC;
         boolean clientB = kb == Kind.SERVER || kb == Kind.LAPTOP || kb == Kind.PC;
         boolean pair = (ka == Kind.ROUTER_PORT && (switchKindB || clientB))

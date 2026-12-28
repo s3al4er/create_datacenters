@@ -110,7 +110,7 @@ public class NetworkData extends SavedData {
     }
 
     private static boolean isPlainSwitchEndpoint(NetworkEndpoint e, BlockPos rackPos, int slot) {
-        return e.kind() == Kind.PLAIN_SWITCH_PORT && e.pos().equals(rackPos)
+        return (e.kind() == Kind.PLAIN_SWITCH_PORT || e.kind() == Kind.MANAGED_SWITCH_PORT) && e.pos().equals(rackPos)
                 && com.createdatacenters.util.RackLayout.plainSwitchSlot(e.port()) == slot;
     }
 

@@ -10,6 +10,7 @@ import com.createdatacenters.content.network.UsbCableItem;
 import com.createdatacenters.content.network.LanCableItem;
 import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.network.ManagedSwitchBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkEndpoint;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
@@ -209,6 +210,7 @@ public final class PortHighlightRenderer {
             case PC_USB -> Component.translatable("port.create_datacenters.pc_usb");
             case KEYBOARD_USB -> Component.translatable("port.create_datacenters.keyboard_usb");
             case PC_POWER -> Component.translatable("port.create_datacenters.pc_power");
+            case MANAGED_SWITCH_PORT -> Component.translatable("port.create_datacenters.managed_switch", RackLayout.plainSwitchPortIndex(e.port()) + 1);
         };
     }
 
@@ -219,6 +221,7 @@ public final class PortHighlightRenderer {
             Kind k = e.kind();
             return k == Kind.ROUTER_PORT || k == Kind.ROUTER_WAN || k == Kind.SWITCH_PORT
                     || k == Kind.PLAIN_SWITCH_PORT || k == Kind.STANDALONE_SWITCH_PORT
+                    || k == Kind.MANAGED_SWITCH_PORT
                     || k == Kind.SERVER || k == Kind.LAPTOP || k == Kind.PC || k == Kind.ONT_LAN;
         }
         if (fiber) {
@@ -265,8 +268,10 @@ public final class PortHighlightRenderer {
                     if (state.getBlock() instanceof ServerRackBlock) {
                         if (state.getValue(ServerRackBlock.HALF) != DoubleBlockHalf.LOWER) continue;
                         BlockPos rackPos = pos.immutable();
-                        for (int p = 0; p < RackLayout.SWITCH_PORT_COUNT; p++) {
-                            add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, hdmi, usb, pending, via);
+                        if (((ServerRackBlock) state.getBlock()).hasBuiltInSwitch()) {
+                            for (int p = 0; p < RackLayout.SWITCH_PORT_COUNT; p++) {
+                                add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, hdmi, usb, pending, via);
+                            }
                         }
                         ServerRackBlockEntity rack = ServerRackBlock.getRack(level, rackPos);
                         if (rack != null) {
@@ -275,9 +280,12 @@ public final class PortHighlightRenderer {
                                     add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, hdmi, usb, pending, via);
                                 }
                                 for (int u = slot * RackLayout.SERVER_U; u < (slot + 1) * RackLayout.SERVER_U; u++) {
-                                    if (!rack.getSwitch(u).isEmpty()) {
+                                    var switchStack = rack.getSwitch(u);
+                                    if (!switchStack.isEmpty()) {
+                                        Kind swKind = com.createdatacenters.content.isp.RackDevices.isManagedSwitch(switchStack)
+                                                ? Kind.MANAGED_SWITCH_PORT : Kind.PLAIN_SWITCH_PORT;
                                         for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
-                                            add(out, level, new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, rackPos,
+                                            add(out, level, new NetworkEndpoint(swKind, rackPos,
                                                     RackLayout.plainSwitchPort(u, p)), lan, fiber, power, hdmi, usb, pending, via);
                                         }
                                     }
@@ -308,6 +316,11 @@ public final class PortHighlightRenderer {
                         BlockPos p = pos.immutable();
                         for (int port = 0; port < RackLayout.PLAIN_SWITCH_PORTS; port++) {
                             add(out, level, new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, p, port), lan, fiber, power, hdmi, usb, pending, via);
+                        }
+                    } else if (state.getBlock() instanceof ManagedSwitchBlock) {
+                        BlockPos p = pos.immutable();
+                        for (int port = 0; port < RackLayout.PLAIN_SWITCH_PORTS; port++) {
+                            add(out, level, new NetworkEndpoint(Kind.MANAGED_SWITCH_PORT, p, port), lan, fiber, power, hdmi, usb, pending, via);
                         }
                     } else if (state.getBlock() instanceof LaptopBlock) {
                         add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);

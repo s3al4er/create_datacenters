@@ -250,5 +250,15 @@
   "message.create_datacenters.usb_port_busy": "Этот USB-порт уже занят",
   "message.create_datacenters.usb_too_far": "USB-кабель слишком длинный (максимум 32 блока на сегмент)",
   "message.create_datacenters.usb_cleared": "USB-кабель отключён",
-  "message.create_datacenters.usb_no_port": "Цельтесь в USB-порт (клавиатура или зад ПК)"
+  "message.create_datacenters.usb_no_port": "Цельтесь в USB-порт (клавиатура или зад ПК)",
+  "block.create_datacenters.managed_switch": "Управляемый Ethernet-свич (настольный)",
+  "item.create_datacenters.managed_switch": "Управляемый Ethernet-свич (настольный)",
+  "item.create_datacenters.managed_switch_1u": "Управляемый Ethernet-свич (19\", 1U)",
+  "tooltip.create_datacenters.managed_switch.hint": "ПКМ открывает настройку VLAN; 8 LAN-портов, порты группируются в именованные VLAN'ы",
+  "tooltip.create_datacenters.managed_switch_1u.hint": "Shift+ПКМ — установить в стойку; управляемый 8-портовый свич с VLAN'ами (ПКМ по нему в стойке — настройка)",
+  "block.create_datacenters.apc_rack": "Стойка APC NetShelter SX 42U",
+  "item.create_datacenters.apc_rack": "Стойка APC NetShelter SX 42U",
+  "tooltip.create_datacenters.apc_rack.hint": "ПКМ открывает перфорированную дверь, Shift+ПКМ с сервером вставляет его; встроенного свича нет",
+  "endpoint.create_datacenters.managed_switch": "порт управляемого свича %s",
+  "port.create_datacenters.managed_switch": "Порт управляемого свича %s"
 }

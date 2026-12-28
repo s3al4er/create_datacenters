@@ -4,6 +4,8 @@ import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.isp.OntBlock;
 import com.createdatacenters.content.network.CableHolderBlock;
 import com.createdatacenters.content.network.StandaloneSwitchBlock;
+import com.createdatacenters.content.network.ManagedSwitchBlock;
+import com.createdatacenters.content.rack.ApcRackBlock;
 import com.createdatacenters.content.isp.RirBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.pc.KeyboardBlock;
@@ -109,6 +111,20 @@ public final class CDBlocks {
             () -> new StandaloneSwitchBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.METAL)
                     .strength(1.2f, 3.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
+    public static final DeferredBlock<ManagedSwitchBlock> MANAGED_SWITCH = BLOCKS.register("managed_switch",
+            () -> new ManagedSwitchBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.2f, 3.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
+    public static final DeferredBlock<ApcRackBlock> APC_RACK = BLOCKS.register("apc_rack",
+            () -> new ApcRackBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(4.0f, 8.0f)
                     .sound(SoundType.METAL)
                     .noOcclusion()));
 

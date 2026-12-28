@@ -22,6 +22,7 @@ public record GuiSyncPayload(int screen, BlockPos pos, int slot, int sub, List<S
     public static final int TYPE_SWITCH = 6;
     public static final int TYPE_SERVER = 7;
     public static final int TYPE_GATEWAY = 8;
+    public static final int TYPE_MANAGED_SWITCH = 9;
 
     public static final CustomPacketPayload.Type<GuiSyncPayload> TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "gui_sync"));

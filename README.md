@@ -37,6 +37,12 @@ Current version: **0.1.5**.
   (Core ↔ Core eBGP, Core ↔ Edge ↔ OLT ↔ ONT), rack power from a kinetic Create generator,
   RIR registry terminal (ASN + IPv4 prefixes, owner-locked deletion), 2U ISP devices
   (Core Router, Edge Router/BNG, OLT) and a 1U 8-port Ethernet switch.
+- **Managed switches & VLANs** — desktop and 19" 1U managed 8-port switches; RMB opens a VLAN
+  screen where named VLANs are created and ports 1–8 are assigned (e.g. `devices1: 2,5`,
+  `things0: 6,7`). Unassigned ports stay in the default group; traffic passes only between ports in
+  the same VLAN and different VLANs are isolated unless cabled separately to the router. OLT fiber
+  ports have per-port speed limits in Mbps (`-1` unlimited, `0` disabled, positive value = cap;
+  disabled ports drop their link). Added the **APC NetShelter SX 42U** rack without a built-in switch.
 - **Simplified BGP** — fiber between Core Routers establishes an eBGP session; routers advertise
   their registered prefixes with AS-path loop prevention and transit support. Core routers can
   announce a default route (`Internet transit`), enabling real HTTP/DNS/ping from DCOS in connected

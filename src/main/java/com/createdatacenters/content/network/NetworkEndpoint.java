@@ -13,7 +13,7 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
         ROUTER_WAN, LAPTOP, ONT_FIBER, ONT_LAN,
         CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT,
         PANEL_INPUT, PANEL_OUTPUT, PC, PC_HDMI, MONITOR_HDMI,
-        PC_USB, KEYBOARD_USB, PC_POWER
+        PC_USB, KEYBOARD_USB, PC_POWER, MANAGED_SWITCH_PORT
     }
 
     public CompoundTag save() {
@@ -60,6 +60,7 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
             case PC_USB -> Component.translatable("endpoint.create_datacenters.pc_usb");
             case KEYBOARD_USB -> Component.translatable("endpoint.create_datacenters.keyboard_usb");
             case PC_POWER -> Component.translatable("endpoint.create_datacenters.pc_power");
+            case MANAGED_SWITCH_PORT -> Component.translatable("endpoint.create_datacenters.managed_switch", port + 1);
         };
     }
 

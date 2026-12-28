@@ -101,6 +101,7 @@ public class DeviceConfigScreen extends Screen {
             case GuiSyncPayload.TYPE_OLT -> "ISP OLT (2U)";
             case GuiSyncPayload.TYPE_SWITCH -> "Ethernet Switch (1U)";
             case GuiSyncPayload.TYPE_SERVER -> "Server Control";
+            case GuiSyncPayload.TYPE_MANAGED_SWITCH -> "Managed Switch - VLANs";
             default -> "Network Device";
         };
     }
@@ -241,7 +242,9 @@ public class DeviceConfigScreen extends Screen {
             case GuiSyncPayload.TYPE_ROUTER -> initRouter();
             case GuiSyncPayload.TYPE_CORE -> initCore();
             case GuiSyncPayload.TYPE_EDGE -> initEdge();
-            case GuiSyncPayload.TYPE_OLT, GuiSyncPayload.TYPE_SWITCH -> initStatusOnly();
+            case GuiSyncPayload.TYPE_OLT -> initOlt();
+            case GuiSyncPayload.TYPE_MANAGED_SWITCH -> initManagedSwitch();
+            case GuiSyncPayload.TYPE_SWITCH -> initStatusOnly();
             case GuiSyncPayload.TYPE_SERVER -> initServer();
             default -> initStatusOnly();
         }
@@ -319,6 +322,56 @@ public class DeviceConfigScreen extends Screen {
                 () -> send(2, List.of()),
                 this::onClose
         });
+    }
+
+    private void initOlt() {
+        List<String> v = data.values();
+        fieldsTop = buttonsY - 3 - 26;
+        int gap = 4;
+        int fw = Math.max(40, (panelW - 2 * MARGIN - gap * 3) / 4);
+        int labelY = fieldsTop;
+        for (int i = 0; i < 4; i++) {
+            EditBox box = addLabeledField("Port " + (i + 1), valueAt(v, i, "-1"),
+                    x0 + MARGIN + i * (fw + gap), labelY, fw);
+            box.setMaxLength(12);
+        }
+        linesAreaBottom = fieldsTop - 4;
+        addButtonRow(new int[]{54, 54, 44}, new String[]{"Save", "Refresh", "Close"}, new Runnable[]{
+                () -> {
+                    List<String> out = new ArrayList<>();
+                    for (int i = 0; i < 4 && i < fields.size(); i++) out.add(fields.get(i).box().getValue());
+                    send(0, out);
+                },
+                () -> send(1, List.of()),
+                this::onClose
+        });
+    }
+
+    private void initManagedSwitch() {
+        List<String> v = data.values();
+        fieldsTop = buttonsY - 3 - 2 * 26;
+        addLabeledField("VLAN name", valueAt(v, 0, ""), x0 + MARGIN, fieldsTop, panelW - 2 * MARGIN).setMaxLength(24);
+        addLabeledField("Ports (1-8, e.g. 2,5)", valueAt(v, 1, ""), x0 + MARGIN, fieldsTop + 26, panelW - 2 * MARGIN).setMaxLength(40);
+        linesAreaBottom = fieldsTop - 4;
+        addButtonRow(new int[]{74, 84, 54, 44},
+                new String[]{"Save VLAN", "Remove VLAN", "Refresh", "Close"},
+                new Runnable[]{
+                        () -> {
+                            List<String> out = new ArrayList<>();
+                            if (!fields.isEmpty()) out.add(fields.get(0).box().getValue());
+                            if (fields.size() > 1) out.add(fields.get(1).box().getValue());
+                            send(0, out);
+                        },
+                        () -> {
+                            List<String> out = new ArrayList<>();
+                            if (!fields.isEmpty()) out.add(fields.get(0).box().getValue());
+                            send(1, out);
+                        },
+                        () -> {
+                            send(2, List.of());
+                        },
+                        this::onClose
+                });
     }
 
     private void initStatusOnly() {

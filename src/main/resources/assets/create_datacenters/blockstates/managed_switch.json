@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "create_datacenters:block/managed_switch"
+    },
+    "facing=west": {
+      "model": "create_datacenters:block/managed_switch",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "create_datacenters:block/managed_switch",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "create_datacenters:block/managed_switch",
+      "y": 270
+    }
+  }
+}

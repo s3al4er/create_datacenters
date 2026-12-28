@@ -26,6 +26,14 @@ public final class RackDevices {
         return !stack.isEmpty() && stack.is(CDItems.ETHERNET_SWITCH.get());
     }
 
+    public static boolean isManagedSwitch(ItemStack stack) {
+        return !stack.isEmpty() && stack.is(CDItems.MANAGED_SWITCH_1U.get());
+    }
+
+    public static boolean isRackSwitch(ItemStack stack) {
+        return isPlainSwitch(stack) || isManagedSwitch(stack);
+    }
+
     public static Kind fiberKind(DeviceKind kind) {
         return switch (kind) {
             case CORE -> Kind.CORE_FIBER;

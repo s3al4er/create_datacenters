@@ -61,6 +61,25 @@ public final class DeviceConfig {
         update(stack, tag -> tag.putBoolean("transit", transit));
     }
 
+    /** OLT fiber port speed limit in Mbps: -1 unlimited, 0 disabled. Default -1. */
+    public static int getOltPortLimit(ItemStack stack, int port) {
+        if (port < 0 || port >= 4) return -1;
+        CompoundTag root = root(stack);
+        String key = "oltLimit" + port;
+        return root.contains(key) ? root.getInt(key) : -1;
+    }
+
+    public static void setOltPortLimit(ItemStack stack, int port, int value) {
+        if (port < 0 || port >= 4) return;
+        update(stack, tag -> tag.putInt("oltLimit" + port, value));
+    }
+
+    public static int[] getOltPortLimits(ItemStack stack) {
+        int[] out = new int[4];
+        for (int i = 0; i < 4; i++) out[i] = getOltPortLimit(stack, i);
+        return out;
+    }
+
     private static CompoundTag root(ItemStack stack) {
         CustomData custom = stack.get(DataComponents.CUSTOM_DATA);
         if (custom == null) return new CompoundTag();

@@ -2,6 +2,7 @@ package com.createdatacenters.registry;
 
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.CableRenderBlockEntity;
+import com.createdatacenters.content.network.ManagedSwitchBlockEntity;
 import com.createdatacenters.content.pc.PcBlockEntity;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.RouterBlockEntity;
@@ -26,7 +27,12 @@ public final class CDBlockEntities {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ServerRackBlockEntity>> SERVER_RACK =
             BLOCK_ENTITIES.register("server_rack", () -> BlockEntityType.Builder
-                    .of(ServerRackBlockEntity::new, CDBlocks.SERVER_RACK.get())
+                    .of(ServerRackBlockEntity::new, CDBlocks.SERVER_RACK.get(), CDBlocks.APC_RACK.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ManagedSwitchBlockEntity>> MANAGED_SWITCH =
+            BLOCK_ENTITIES.register("managed_switch", () -> BlockEntityType.Builder
+                    .of(ManagedSwitchBlockEntity::new, CDBlocks.MANAGED_SWITCH.get())
                     .build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RouterBlockEntity>> ROUTER =
