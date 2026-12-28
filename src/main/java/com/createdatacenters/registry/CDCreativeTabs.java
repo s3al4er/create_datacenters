@@ -36,6 +36,7 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.MONITOR.get());
                 output.accept(CDItems.KEYBOARD.get());
                 output.accept(CDItems.HDMI_CABLE.get());
+                output.accept(CDItems.USB_CABLE.get());
                 output.accept(CDItems.ROUTER.get());
                 output.accept(CDItems.POWER_GENERATOR.get());
                 output.accept(CDItems.POWER_PANEL.get());

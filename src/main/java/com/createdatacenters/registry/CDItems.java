@@ -8,6 +8,7 @@ import com.createdatacenters.content.network.FiberCableItem;
 import com.createdatacenters.content.network.HdmiCableItem;
 import com.createdatacenters.content.network.LanCableItem;
 import com.createdatacenters.content.network.PowerCableItem;
+import com.createdatacenters.content.network.UsbCableItem;
 import com.createdatacenters.content.pc.PcItem;
 import com.createdatacenters.content.pc.PcPart;
 import com.createdatacenters.content.pc.PcPartItem;
@@ -99,6 +100,9 @@ public final class CDItems {
 
     public static final DeferredItem<HdmiCableItem> HDMI_CABLE = ITEMS.registerItem("hdmi_cable",
             HdmiCableItem::new, new Item.Properties().stacksTo(16));
+
+    public static final DeferredItem<UsbCableItem> USB_CABLE = ITEMS.registerItem("usb_cable",
+            UsbCableItem::new, new Item.Properties().stacksTo(16));
 
     public static final DeferredItem<FiberCableItem> FIBER_CABLE = ITEMS.registerItem("fiber_cable",
             FiberCableItem::new, new Item.Properties().stacksTo(16));

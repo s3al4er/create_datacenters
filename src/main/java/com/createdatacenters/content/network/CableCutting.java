@@ -50,10 +50,10 @@ public final class CableCutting {
         NetworkData.removeLink(level, target.a(), target.b());
         if (target.a().kind() == Kind.MONITOR_HDMI) PcNetwork.refreshMonitor(level, target.a().pos());
         if (target.b().kind() == Kind.MONITOR_HDMI) PcNetwork.refreshMonitor(level, target.b().pos());
-        if (level instanceof net.minecraft.server.level.ServerLevel sl) {
-            if (target.a().kind() == Kind.PC_HDMI) DcosServerSessions.reset(sl, target.a().pos());
-            if (target.b().kind() == Kind.PC_HDMI) DcosServerSessions.reset(sl, target.b().pos());
-        }
+        if (target.a().kind() == Kind.PC_HDMI || target.a().kind() == Kind.PC_USB) PcNetwork.resetTerminal(level, target.a().pos());
+        if (target.b().kind() == Kind.PC_HDMI || target.b().kind() == Kind.PC_USB) PcNetwork.resetTerminal(level, target.b().pos());
+        if (target.a().kind() == Kind.PC_POWER) PcNetwork.powerOff(level, target.a().pos());
+        if (target.b().kind() == Kind.PC_POWER) PcNetwork.powerOff(level, target.b().pos());
         BlockPos dropPos = BlockPos.containing(hit);
         Block.popResource(level, dropPos, new ItemStack(dropItem(target)));
         level.playSound(null, dropPos, SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.5f, 1.5f);
@@ -85,7 +85,8 @@ public final class CableCutting {
     private static Item dropItem(NetworkData.Link link) {
         Kind ka = link.a().kind();
         Kind kb = link.b().kind();
-        if (ka == Kind.GENERATOR || ka == Kind.RACK_POWER || kb == Kind.GENERATOR || kb == Kind.RACK_POWER) {
+        if (ka == Kind.GENERATOR || ka == Kind.RACK_POWER || ka == Kind.PC_POWER
+                || kb == Kind.GENERATOR || kb == Kind.RACK_POWER || kb == Kind.PC_POWER) {
             return CDItems.POWER_CABLE.get();
         }
         if (NetworkHelper.isFiberKind(ka) || NetworkHelper.isFiberKind(kb)) {
@@ -93,6 +94,9 @@ public final class CableCutting {
         }
         if (PcNetwork.isHdmiKind(ka) || PcNetwork.isHdmiKind(kb)) {
             return CDItems.HDMI_CABLE.get();
+        }
+        if (PcNetwork.isUsbKind(ka) || PcNetwork.isUsbKind(kb)) {
+            return CDItems.USB_CABLE.get();
         }
         return CDItems.LAN_CABLE.get();
     }

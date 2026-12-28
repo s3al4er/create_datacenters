@@ -56,7 +56,9 @@ public class PowerCableItem extends Item {
         if (pending == null) {
             if (net.isLinked(target)) {
                 NetworkHelper.error(player, target.kind() == Kind.RACK_POWER
-                        ? "message.create_datacenters.power_rack_already" : "message.create_datacenters.lan_port_busy");
+                        ? "message.create_datacenters.power_rack_already"
+                        : target.kind() == Kind.PC_POWER
+                        ? "message.create_datacenters.power_pc_already" : "message.create_datacenters.lan_port_busy");
                 NetworkHelper.playFail(level, pos);
                 return InteractionResult.SUCCESS;
             }
@@ -76,7 +78,9 @@ public class PowerCableItem extends Item {
         }
         if (net.isLinked(pending) || net.isLinked(target)) {
             NetworkHelper.error(player, (pending.kind() == Kind.RACK_POWER || target.kind() == Kind.RACK_POWER)
-                    ? "message.create_datacenters.power_rack_already" : "message.create_datacenters.lan_port_busy");
+                    ? "message.create_datacenters.power_rack_already"
+                    : (pending.kind() == Kind.PC_POWER || target.kind() == Kind.PC_POWER)
+                    ? "message.create_datacenters.power_pc_already" : "message.create_datacenters.lan_port_busy");
             NetworkHelper.playFail(level, pos);
             return InteractionResult.SUCCESS;
         }

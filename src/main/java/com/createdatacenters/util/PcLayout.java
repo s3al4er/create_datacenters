@@ -23,6 +23,12 @@ public final class PcLayout {
     public static final float PC_LAN_X_PX = 9.1f;
     public static final float PC_LAN_Y_PX = 10.6f;
     public static final float PC_LAN_Z_PX = 2.5f;
+    public static final float PC_USB_X_PX = 10.4f;
+    public static final float PC_USB_Y_PX = 8.6f;
+    public static final float PC_USB_Z_PX = 2.5f;
+    public static final float PC_POWER_X_PX = 8.2f;
+    public static final float PC_POWER_Y_PX = 1.6f;
+    public static final float PC_POWER_Z_PX = 2.5f;
 
     /** Monitor geometry and HDMI port (rear face). */
     public static final float MONITOR_X0_PX = 3.0f;
@@ -40,6 +46,9 @@ public final class PcLayout {
     public static final float KEYBOARD_Z0_PX = 5.0f;
     public static final float KEYBOARD_Z1_PX = 12.0f;
     public static final float KEYBOARD_HEIGHT_PX = 1.2f;
+    public static final float KEYBOARD_USB_X_PX = 12.0f;
+    public static final float KEYBOARD_USB_Y_PX = 0.6f;
+    public static final float KEYBOARD_USB_Z_PX = 5.0f;
 
     /** Number of PCIe x16 slots on the motherboard. */
     public static final int PCIE_SLOTS = 3;

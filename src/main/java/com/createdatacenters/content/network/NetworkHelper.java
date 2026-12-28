@@ -4,6 +4,7 @@ import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
@@ -42,12 +43,14 @@ public final class NetworkHelper {
     /** LAN cable segment limit in blocks; each cable holder starts a new segment with a fresh limit. */
     public static final int MAX_LAN_SEGMENT_DISTANCE = 100;
     public static final int MAX_HDMI_SEGMENT_DISTANCE = 64;
+    public static final int MAX_USB_SEGMENT_DISTANCE = 32;
     private static final String PENDING_TAG = "PendingLink";
     private static final String PENDING_VIA_TAG = "PendingVia";
 
     public static boolean isNetworkCable(ItemStack stack) {
         return stack.getItem() instanceof LanCableItem || stack.getItem() instanceof PowerCableItem
-                || stack.getItem() instanceof FiberCableItem || stack.getItem() instanceof HdmiCableItem;
+                || stack.getItem() instanceof FiberCableItem || stack.getItem() instanceof HdmiCableItem
+                || stack.getItem() instanceof UsbCableItem;
     }
 
     // --- pending endpoint stored on the cable item ---------------------------------------------
@@ -263,10 +266,6 @@ public final class NetworkHelper {
         return routeTooFar(a, b, via, MAX_LAN_SEGMENT_DISTANCE);
     }
 
-    public static boolean hdmiRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
-        return routeTooFar(a, b, via, MAX_HDMI_SEGMENT_DISTANCE);
-    }
-
     private static boolean routeTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via, int maxDistance) {
         double maxSq = (double) maxDistance * maxDistance;
         if (via == null || via.isEmpty()) return a.pos().distSqr(b.pos()) > maxSq;
@@ -302,6 +301,34 @@ public final class NetworkHelper {
                 || (a.kind() == Kind.MONITOR_HDMI && b.kind() == Kind.PC_HDMI);
     }
 
+    public static boolean hdmiRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
+        return routeTooFar(a, b, via, MAX_HDMI_SEGMENT_DISTANCE);
+    }
+
+    /** Resolves a USB port: the back of a PC tower or the rear edge of a keyboard. */
+    @Nullable
+    public static NetworkEndpoint resolveUsbEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
+        if (state.getBlock() instanceof KeyboardBlock) {
+            return new NetworkEndpoint(Kind.KEYBOARD_USB, pos, 0);
+        }
+        if (state.getBlock() instanceof PcBlock) {
+            Direction facing = state.getValue(PcBlock.FACING);
+            if (clickedFace != facing.getOpposite()) return null;
+            return new NetworkEndpoint(Kind.PC_USB, pos, 0);
+        }
+        return null;
+    }
+
+    public static boolean canLinkUsb(NetworkEndpoint a, NetworkEndpoint b) {
+        if (a.equals(b)) return false;
+        return (a.kind() == Kind.PC_USB && b.kind() == Kind.KEYBOARD_USB)
+                || (a.kind() == Kind.KEYBOARD_USB && b.kind() == Kind.PC_USB);
+    }
+
+    public static boolean usbRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
+        return routeTooFar(a, b, via, MAX_USB_SEGMENT_DISTANCE);
+    }
+
     /** Resolves a power cable endpoint: generator, rack power inlet or panel input/output port. */
     @Nullable
     public static NetworkEndpoint resolvePowerEndpoint(Level level, BlockState state, BlockPos pos,
@@ -311,6 +338,9 @@ public final class NetworkHelper {
         }
         if (state.getBlock() instanceof ServerRackBlock) {
             return new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
+        }
+        if (state.getBlock() instanceof PcBlock) {
+            return new NetworkEndpoint(Kind.PC_POWER, pos, 0);
         }
         if (state.getBlock() instanceof PowerPanelBlock) {
             Direction facing = state.getValue(PowerPanelBlock.FACING);
@@ -330,10 +360,11 @@ public final class NetworkHelper {
     public static boolean canLinkPower(NetworkEndpoint a, NetworkEndpoint b) {
         Kind ka = a.kind();
         Kind kb = b.kind();
-        return (ka == Kind.GENERATOR && (kb == Kind.RACK_POWER || kb == Kind.PANEL_INPUT))
-                || (kb == Kind.GENERATOR && (ka == Kind.RACK_POWER || ka == Kind.PANEL_INPUT))
-                || (ka == Kind.PANEL_OUTPUT && (kb == Kind.RACK_POWER || kb == Kind.PANEL_INPUT))
-                || (kb == Kind.PANEL_OUTPUT && (ka == Kind.RACK_POWER || ka == Kind.PANEL_INPUT));
+        boolean sourceA = ka == Kind.GENERATOR || ka == Kind.PANEL_OUTPUT;
+        boolean sourceB = kb == Kind.GENERATOR || kb == Kind.PANEL_OUTPUT;
+        boolean targetA = ka == Kind.RACK_POWER || ka == Kind.PC_POWER || ka == Kind.PANEL_INPUT;
+        boolean targetB = kb == Kind.RACK_POWER || kb == Kind.PC_POWER || kb == Kind.PANEL_INPUT;
+        return (sourceA && targetB) || (sourceB && targetA);
     }
 
     /** True when the kind is a fiber port (connected with the fiber optic cable). */

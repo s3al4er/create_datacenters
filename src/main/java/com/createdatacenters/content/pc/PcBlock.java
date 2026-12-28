@@ -233,6 +233,12 @@ public class PcBlock extends BaseEntityBlock {
     private void togglePower(Level level, BlockPos pos, PcBlockEntity be, Player player) {
         PcData data = be.getData();
         boolean on = !data.isOn();
+        if (on && !NetworkData.get(level).isPcPowered(level, pos)) {
+            player.displayClientMessage(Component.translatable("message.create_datacenters.pc_no_power")
+                    .withStyle(ChatFormatting.RED), true);
+            playFail(level, pos);
+            return;
+        }
         data.setOn(on);
         be.dataChanged();
         if (!on && level instanceof ServerLevel sl) DcosServerSessions.reset(sl, pos);

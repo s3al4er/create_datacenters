@@ -9,6 +9,7 @@ import com.createdatacenters.content.pc.PcBlockEntity;
 import com.createdatacenters.content.pc.PcNetwork;
 import com.createdatacenters.content.pc.PcPart;
 import com.createdatacenters.content.pc.PcNetwork.HdmiLink;
+import com.createdatacenters.content.pc.PcNetwork.UsbLink;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -38,7 +39,7 @@ public final class ClientPcHooks {
         Minecraft mc = Minecraft.getInstance();
         Level level = mc.level;
         if (level == null) return;
-        BlockPos pcPos = PcNetwork.findPcForKeyboard(level, keyPos, hdmiLinks());
+        BlockPos pcPos = PcNetwork.findPcForKeyboard(level, keyPos, usbLinks());
         if (pcPos != null && canOpen(level, pcPos)) {
             DcosSessions.openLaptop(pcPos);
         }
@@ -53,6 +54,20 @@ public final class ClientPcHooks {
                 out.add(new HdmiLink(a.pos(), b.pos()));
             } else if (a.kind() == Kind.MONITOR_HDMI && b.kind() == Kind.PC_HDMI) {
                 out.add(new HdmiLink(b.pos(), a.pos()));
+            }
+        }
+        return out;
+    }
+
+    private static List<UsbLink> usbLinks() {
+        List<UsbLink> out = new ArrayList<>();
+        for (ClientNetwork.LinkView link : ClientNetwork.links()) {
+            NetworkEndpoint a = link.a();
+            NetworkEndpoint b = link.b();
+            if (a.kind() == Kind.PC_USB && b.kind() == Kind.KEYBOARD_USB) {
+                out.add(new UsbLink(a.pos(), b.pos()));
+            } else if (a.kind() == Kind.KEYBOARD_USB && b.kind() == Kind.PC_USB) {
+                out.add(new UsbLink(b.pos(), a.pos()));
             }
         }
         return out;
@@ -78,6 +93,12 @@ public final class ClientPcHooks {
             }
         }
         if (monitor == null || !(level.getBlockState(monitor).getBlock() instanceof MonitorBlock)) return false;
-        return PcNetwork.hasKeyboardNear(level, monitor);
+        for (UsbLink link : usbLinks()) {
+            if (link.pcPos().equals(pcPos)
+                    && level.getBlockState(link.keyboardPos()).getBlock() instanceof KeyboardBlock) {
+                return true;
+            }
+        }
+        return false;
     }
 }

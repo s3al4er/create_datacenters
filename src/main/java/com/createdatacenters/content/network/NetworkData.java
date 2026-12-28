@@ -232,6 +232,17 @@ public class NetworkData extends SavedData {
         return false;
     }
 
+    /** True when the PC's power input is linked to a running generator or an active panel output. */
+    public boolean isPcPowered(Level level, BlockPos pcPos) {
+        NetworkEndpoint input = new NetworkEndpoint(Kind.PC_POWER, pcPos, 0);
+        for (NetworkEndpoint partner : partnersOf(input)) {
+            if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.PANEL_OUTPUT
+                    && NetworkEngine.panelOutputActive(level, this, partner.pos(), partner.port())) return true;
+        }
+        return false;
+    }
+
     /**
      * True when the mounted server is patched to the rack switch (or directly to a router LAN port) and
      * that router has a working ISP chain: ONT -> OLT -> Edge -> configured Core Router.

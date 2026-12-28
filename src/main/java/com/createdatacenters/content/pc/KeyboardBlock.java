@@ -2,7 +2,9 @@ package com.createdatacenters.content.pc;
 
 import com.createdatacenters.content.network.NetworkData;
 import com.createdatacenters.content.network.NetworkHelper;
+import com.createdatacenters.dcos.DcosServerSessions;
 import com.createdatacenters.registry.CDItems;
+import net.minecraft.server.level.ServerLevel;
 import com.createdatacenters.util.PcLayout;
 import com.createdatacenters.util.RackLayout;
 import com.mojang.serialization.MapCodec;
@@ -35,8 +37,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Desk keyboard. Put it within 8 blocks of a monitor connected to a PC and right-click it to open
- * that PC's DCOS terminal (same as clicking the monitor).
+ * Desk keyboard. Connect it to a PC with a USB cable and right-click it to open that PC's DCOS
+ * terminal (same as clicking the monitor).
  */
 public class KeyboardBlock extends Block {
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
@@ -89,7 +91,7 @@ public class KeyboardBlock extends Block {
                 com.createdatacenters.client.ClientPcHooks.openFromKeyboard(pos);
             }
         } else {
-            BlockPos pcPos = PcNetwork.findPcForKeyboard(level, pos, PcNetwork.hdmiLinks(NetworkData.get(level)));
+            BlockPos pcPos = PcNetwork.pcLinkedToKeyboard(level, pos);
             if (pcPos == null) {
                 player.displayClientMessage(Component.translatable("message.create_datacenters.keyboard_no_pc")
                         .withStyle(ChatFormatting.RED), true);
@@ -101,6 +103,16 @@ public class KeyboardBlock extends Block {
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide) {
+            BlockPos pcPos = PcNetwork.pcLinkedToKeyboard(level, pos);
+            NetworkData.removeAt(level, pos);
+            if (pcPos != null && level instanceof ServerLevel sl) DcosServerSessions.reset(sl, pcPos);
+        }
+        return super.playerWillDestroy(level, pos, state, player);
     }
 
     @Override

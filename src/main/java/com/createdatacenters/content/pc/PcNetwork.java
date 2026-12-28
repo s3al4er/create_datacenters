@@ -3,7 +3,9 @@ package com.createdatacenters.content.pc;
 import com.createdatacenters.content.network.NetworkData;
 import com.createdatacenters.content.network.NetworkEndpoint;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
+import com.createdatacenters.dcos.DcosServerSessions;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -13,21 +15,25 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Server-side helpers for the PC <-> monitor HDMI link, monitor power state and keyboard lookup.
- * All methods here that touch {@link NetworkData} are server-side only; client code uses
- * {@code ClientPcHooks} with the synced link list instead.
+ * Server-side helpers for PC cables (HDMI monitor link, USB keyboard link, power state) and
+ * terminal validation. All methods here that touch {@link NetworkData} are server-side only;
+ * client code uses {@code ClientPcHooks} with the synced link list instead.
  */
 public final class PcNetwork {
     private PcNetwork() {}
 
-    /** Keyboard has to be placed within this many blocks of the monitor to be usable. */
-    public static final int KEYBOARD_RANGE = 8;
-
     /** A resolved HDMI link between one PC and one monitor. */
     public record HdmiLink(BlockPos pcPos, BlockPos monitorPos) {}
 
+    /** A resolved USB link between one PC and one keyboard. */
+    public record UsbLink(BlockPos pcPos, BlockPos keyboardPos) {}
+
     public static boolean isHdmiKind(Kind kind) {
         return kind == Kind.PC_HDMI || kind == Kind.MONITOR_HDMI;
+    }
+
+    public static boolean isUsbKind(Kind kind) {
+        return kind == Kind.PC_USB || kind == Kind.KEYBOARD_USB;
     }
 
     public static List<HdmiLink> hdmiLinks(NetworkData data) {
@@ -39,6 +45,20 @@ public final class PcNetwork {
                 out.add(new HdmiLink(a.pos(), b.pos()));
             } else if (a.kind() == Kind.MONITOR_HDMI && b.kind() == Kind.PC_HDMI) {
                 out.add(new HdmiLink(b.pos(), a.pos()));
+            }
+        }
+        return out;
+    }
+
+    public static List<UsbLink> usbLinks(NetworkData data) {
+        List<UsbLink> out = new ArrayList<>();
+        for (NetworkData.Link link : data.links()) {
+            NetworkEndpoint a = link.a();
+            NetworkEndpoint b = link.b();
+            if (a.kind() == Kind.PC_USB && b.kind() == Kind.KEYBOARD_USB) {
+                out.add(new UsbLink(a.pos(), b.pos()));
+            } else if (a.kind() == Kind.KEYBOARD_USB && b.kind() == Kind.PC_USB) {
+                out.add(new UsbLink(b.pos(), a.pos()));
             }
         }
         return out;
@@ -71,7 +91,27 @@ public final class PcNetwork {
         return null;
     }
 
-    /** Turns a monitor's screen on iff it is linked by HDMI to a closed, powered-on PC. */
+    @Nullable
+    public static BlockPos keyboardLinkedTo(Level level, BlockPos pcPos) {
+        NetworkEndpoint pcUsb = new NetworkEndpoint(Kind.PC_USB, pcPos, 0);
+        for (NetworkEndpoint partner : NetworkData.get(level).partnersOf(pcUsb)) {
+            if (partner.kind() == Kind.KEYBOARD_USB
+                    && level.getBlockState(partner.pos()).getBlock() instanceof KeyboardBlock) return partner.pos();
+        }
+        return null;
+    }
+
+    @Nullable
+    public static BlockPos pcLinkedToKeyboard(Level level, BlockPos keyboardPos) {
+        NetworkEndpoint keyboardUsb = new NetworkEndpoint(Kind.KEYBOARD_USB, keyboardPos, 0);
+        for (NetworkEndpoint partner : NetworkData.get(level).partnersOf(keyboardUsb)) {
+            if (partner.kind() == Kind.PC_USB
+                    && level.getBlockState(partner.pos()).getBlock() instanceof PcBlock) return partner.pos();
+        }
+        return null;
+    }
+
+    /** Turns a monitor's screen on iff it is linked by HDMI to a closed, powered-on PC with a display GPU. */
     public static void refreshMonitor(Level level, BlockPos monitorPos) {
         if (level == null || level.isClientSide) return;
         BlockState state = level.getBlockState(monitorPos);
@@ -100,19 +140,21 @@ public final class PcNetwork {
         for (BlockPos monitorPos : monitorPositions) refreshMonitor(level, monitorPos);
     }
 
-    public static boolean hasKeyboardNear(Level level, BlockPos monitorPos) {
-        int r = KEYBOARD_RANGE;
-        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        for (int x = monitorPos.getX() - r; x <= monitorPos.getX() + r; x++) {
-            for (int y = monitorPos.getY() - r; y <= monitorPos.getY() + r; y++) {
-                for (int z = monitorPos.getZ() - r; z <= monitorPos.getZ() + r; z++) {
-                    p.set(x, y, z);
-                    if (!level.isLoaded(p)) continue;
-                    if (level.getBlockState(p).getBlock() instanceof KeyboardBlock) return true;
-                }
-            }
+    /** Immediately powers off the PC and resets its terminal session (used when its power cable is cut). */
+    public static void powerOff(Level level, BlockPos pcPos) {
+        if (level == null || level.isClientSide) return;
+        PcBlockEntity be = PcBlock.getBlockEntity(level, pcPos);
+        if (be != null && be.getData().isOn()) {
+            be.getData().setOn(false);
+            be.dataChanged();
         }
-        return false;
+        if (level instanceof ServerLevel sl) DcosServerSessions.reset(sl, pcPos);
+        refreshMonitorForPc(level, pcPos);
+    }
+
+    /** Resets only the terminal session (used when HDMI/USB cables are unplugged or the monitor/keyboard breaks). */
+    public static void resetTerminal(Level level, BlockPos pcPos) {
+        if (level instanceof ServerLevel sl) DcosServerSessions.reset(sl, pcPos);
     }
 
     /** Returns the lang key explaining why the PC cannot show a terminal, or null when it can. */
@@ -128,7 +170,7 @@ public final class PcNetwork {
             return "message.create_datacenters.pc_no_monitor";
         }
         if (!be.getData().has(PcPart.GPU)) return "message.create_datacenters.pc_no_display_gpu";
-        if (!hasKeyboardNear(level, monitor)) return "message.create_datacenters.pc_no_keyboard";
+        if (keyboardLinkedTo(level, pcPos) == null) return "message.create_datacenters.pc_no_keyboard";
         return null;
     }
 
@@ -137,35 +179,20 @@ public final class PcNetwork {
     }
 
     /**
-     * Picks the PC whose HDMI-connected monitor is nearest to the keyboard (deterministic order:
-     * distance, then block coordinates) so client and server agree on the same machine.
+     * Picks the PC whose USB link is attached to the keyboard. Each keyboard has one USB port, so
+     * the result is deterministic and identical on the client and the server.
      */
     @Nullable
-    public static BlockPos findPcForKeyboard(Level level, BlockPos keyPos, List<HdmiLink> links) {
-        double maxSq = (double) KEYBOARD_RANGE * KEYBOARD_RANGE;
-        HdmiLink best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (HdmiLink link : links) {
-            BlockPos monitor = link.monitorPos();
-            if (!level.isLoaded(monitor) || !(level.getBlockState(monitor).getBlock() instanceof MonitorBlock)) continue;
-            double d = monitor.distSqr(keyPos);
-            if (d > maxSq) continue;
+    public static BlockPos findPcForKeyboard(Level level, BlockPos keyPos, List<UsbLink> links) {
+        for (UsbLink link : links) {
+            if (!link.keyboardPos().equals(keyPos)) continue;
             BlockPos pcPos = link.pcPos();
             BlockState pcState = level.getBlockState(pcPos);
             if (!(pcState.getBlock() instanceof PcBlock) || !pcState.getValue(PcBlock.CLOSED)) continue;
             PcBlockEntity be = PcBlock.getBlockEntity(level, pcPos);
             if (be == null || !be.getData().isOn()) continue;
-            if (best == null || d < bestDist || (d == bestDist && comparePos(monitor, best.monitorPos()) < 0)) {
-                best = link;
-                bestDist = d;
-            }
+            return pcPos;
         }
-        return best == null ? null : best.pcPos();
-    }
-
-    private static int comparePos(BlockPos a, BlockPos b) {
-        if (a.getX() != b.getX()) return Integer.compare(a.getX(), b.getX());
-        if (a.getY() != b.getY()) return Integer.compare(a.getY(), b.getY());
-        return Integer.compare(a.getZ(), b.getZ());
+        return null;
     }
 }

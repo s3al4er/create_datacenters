@@ -28,8 +28,9 @@ Current version: **0.1.5**.
   up to 2 × **Samsung 990 PRO 2TB** NVMe SSDs. On an assembled PC, RMB the front toggles power,
   RMB a side face opens the side panel and Shift+RMB picks it up. Connect an **ASUS ROG Swift
   PG27AQDM OLED** monitor with an **HDMI 2.1 cable** (64 blocks per segment, cable holders work,
-  cutters return the cable) and place a **Keychron Q1 Pro** keyboard within 8 blocks of the
-  monitor; RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
+  cutters return the cable) and connect a **Keychron Q1 Pro** keyboard to the PC with a **USB cable**
+  (32 blocks per segment); the PC needs power from a generator or panel output via a power cable on
+  its rear power input. RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
   has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts. The desktop RTX 4090 card can also be installed into an open server
   chassis, sharing the server's 8 PCIe x16 slots with the H100 NVL cards.
 - **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), fiber

@@ -6,7 +6,9 @@ import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.network.FiberCableItem;
 import com.createdatacenters.content.network.HdmiCableItem;
+import com.createdatacenters.content.network.UsbCableItem;
 import com.createdatacenters.content.network.LanCableItem;
+import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkEndpoint;
@@ -78,7 +80,8 @@ public final class PortHighlightRenderer {
         boolean fiber = stack.getItem() instanceof FiberCableItem;
         boolean power = stack.getItem() instanceof PowerCableItem;
         boolean hdmi = stack.getItem() instanceof HdmiCableItem;
-        if (!lan && !fiber && !power && !hdmi) {
+        boolean usb = stack.getItem() instanceof UsbCableItem;
+        if (!lan && !fiber && !power && !hdmi && !usb) {
             markers = List.of();
             lastOverlay = null;
             return;
@@ -91,7 +94,7 @@ public final class PortHighlightRenderer {
         if (cachedItem != stack.getItem() || !Objects.equals(cachedPending, pending)
                 || !cachedVia.equals(via)
                 || cachedRevision != revision || tick - cachedTick >= 10 || tick < cachedTick) {
-            markers = scan(level, mc.player.blockPosition(), lan, fiber, power, hdmi, pending, via);
+            markers = scan(level, mc.player.blockPosition(), lan, fiber, power, hdmi, usb, pending, via);
             cachedItem = stack.getItem();
             cachedPending = pending;
             cachedVia = via;
@@ -99,15 +102,15 @@ public final class PortHighlightRenderer {
             cachedTick = tick;
         }
 
-        NetworkEndpoint target = resolveTarget(mc, level, lan, fiber, power, hdmi);
-        updateOverlay(mc, level, tick, target, lan, fiber, power, hdmi, pending, via);
+        NetworkEndpoint target = resolveTarget(mc, level, lan, fiber, power, hdmi, usb);
+        updateOverlay(mc, level, tick, target, lan, fiber, power, hdmi, usb, pending, via);
 
         PoseStack pose = event.getPoseStack();
         if (pose == null || markers.isEmpty()) return;
         Vec3 cam = event.getCamera().getPosition();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         VertexConsumer vc = buffers.getBuffer(RenderType.lines());
-        float[] base = cableColor(lan, fiber, power, hdmi);
+        float[] base = cableColor(lan, fiber, power, hdmi, usb);
         pose.pushPose();
         pose.translate(-cam.x, -cam.y, -cam.z);
         for (Marker m : markers) {
@@ -124,7 +127,8 @@ public final class PortHighlightRenderer {
         buffers.endBatch(RenderType.lines());
     }
 
-    private static float[] cableColor(boolean lan, boolean fiber, boolean power, boolean hdmi) {
+    private static float[] cableColor(boolean lan, boolean fiber, boolean power, boolean hdmi, boolean usb) {
+        if (usb) return new float[]{0.88f, 0.92f, 0.98f};
         if (hdmi) return new float[]{0.90f, 0.85f, 0.55f};
         if (fiber) return new float[]{1.0f, 0.78f, 0.20f};
         if (power) return new float[]{1.0f, 0.50f, 0.20f};
@@ -132,7 +136,7 @@ public final class PortHighlightRenderer {
     }
 
     @Nullable
-    private static NetworkEndpoint resolveTarget(Minecraft mc, Level level, boolean lan, boolean fiber, boolean power, boolean hdmi) {
+    private static NetworkEndpoint resolveTarget(Minecraft mc, Level level, boolean lan, boolean fiber, boolean power, boolean hdmi, boolean usb) {
         if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return null;
         BlockPos pos = hit.getBlockPos();
         BlockState state = level.getBlockState(pos);
@@ -148,23 +152,26 @@ public final class PortHighlightRenderer {
         if (hdmi) {
             return NetworkHelper.resolveHdmiEndpoint(level, state, pos, hit.getDirection(), hit.getLocation());
         }
+        if (usb) {
+            return NetworkHelper.resolveUsbEndpoint(level, state, pos, hit.getDirection(), hit.getLocation());
+        }
         return null;
     }
 
     private static void updateOverlay(Minecraft mc, Level level, long tick, @Nullable NetworkEndpoint target,
-                                      boolean lan, boolean fiber, boolean power, boolean hdmi, @Nullable NetworkEndpoint pending,
-                                      List<BlockPos> via) {
+                                      boolean lan, boolean fiber, boolean power, boolean hdmi, boolean usb,
+                                      @Nullable NetworkEndpoint pending, List<BlockPos> via) {
         if (target == null) {
             lastOverlay = null;
             return;
         }
         Component desc = describe(target);
         Component suffix;
-        if (!isCompatible(target, lan, fiber, power, hdmi, pending)) {
+        if (!isCompatible(target, lan, fiber, power, hdmi, usb, pending)) {
             suffix = Component.translatable("port.create_datacenters.incompatible").withStyle(ChatFormatting.RED);
         } else if (ClientNetwork.isLinked(target)) {
             suffix = Component.translatable("port.create_datacenters.busy").withStyle(ChatFormatting.RED);
-        } else if (pending != null && tooFar(pending, target, lan, fiber, power, hdmi, via)) {
+        } else if (pending != null && tooFar(pending, target, lan, fiber, power, hdmi, usb, via)) {
             suffix = Component.translatable("port.create_datacenters.too_far").withStyle(ChatFormatting.RED);
         } else {
             suffix = Component.translatable("port.create_datacenters.click").withStyle(ChatFormatting.GREEN);
@@ -199,10 +206,13 @@ public final class PortHighlightRenderer {
             case PC -> Component.translatable("port.create_datacenters.pc");
             case PC_HDMI -> Component.translatable("port.create_datacenters.pc_hdmi");
             case MONITOR_HDMI -> Component.translatable("port.create_datacenters.monitor_hdmi");
+            case PC_USB -> Component.translatable("port.create_datacenters.pc_usb");
+            case KEYBOARD_USB -> Component.translatable("port.create_datacenters.keyboard_usb");
+            case PC_POWER -> Component.translatable("port.create_datacenters.pc_power");
         };
     }
 
-    private static boolean isCompatible(NetworkEndpoint e, boolean lan, boolean fiber, boolean power, boolean hdmi,
+    private static boolean isCompatible(NetworkEndpoint e, boolean lan, boolean fiber, boolean power, boolean hdmi, boolean usb,
                                         @Nullable NetworkEndpoint pending) {
         if (lan) {
             if (pending != null) return NetworkHelper.canLinkLan(pending, e);
@@ -217,24 +227,29 @@ public final class PortHighlightRenderer {
         }
         if (power) {
             if (pending != null) return NetworkHelper.canLinkPower(pending, e);
-            return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER
+            return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER || e.kind() == Kind.PC_POWER
                     || e.kind() == Kind.PANEL_INPUT || e.kind() == Kind.PANEL_OUTPUT;
         }
         if (hdmi) {
             if (pending != null) return NetworkHelper.canLinkHdmi(pending, e);
             return e.kind() == Kind.PC_HDMI || e.kind() == Kind.MONITOR_HDMI;
         }
+        if (usb) {
+            if (pending != null) return NetworkHelper.canLinkUsb(pending, e);
+            return e.kind() == Kind.PC_USB || e.kind() == Kind.KEYBOARD_USB;
+        }
         return false;
     }
 
     private static boolean tooFar(NetworkEndpoint a, NetworkEndpoint b, boolean lan, boolean fiber, boolean power,
-                                  boolean hdmi, List<BlockPos> via) {
+                                  boolean hdmi, boolean usb, List<BlockPos> via) {
         if (lan) return NetworkHelper.lanRouteTooFar(a, b, via);
         if (hdmi) return NetworkHelper.hdmiRouteTooFar(a, b, via);
+        if (usb) return NetworkHelper.usbRouteTooFar(a, b, via);
         return false; // fiber and power cables have no length limit
     }
 
-    private static List<Marker> scan(Level level, BlockPos center, boolean lan, boolean fiber, boolean power, boolean hdmi,
+    private static List<Marker> scan(Level level, BlockPos center, boolean lan, boolean fiber, boolean power, boolean hdmi, boolean usb,
                                      @Nullable NetworkEndpoint pending, List<BlockPos> via) {
         List<Marker> out = new ArrayList<>();
         int r = fiber ? 28 : 16;
@@ -251,19 +266,19 @@ public final class PortHighlightRenderer {
                         if (state.getValue(ServerRackBlock.HALF) != DoubleBlockHalf.LOWER) continue;
                         BlockPos rackPos = pos.immutable();
                         for (int p = 0; p < RackLayout.SWITCH_PORT_COUNT; p++) {
-                            add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, hdmi, pending, via);
+                            add(out, level, new NetworkEndpoint(Kind.SWITCH_PORT, rackPos, p), lan, fiber, power, hdmi, usb, pending, via);
                         }
                         ServerRackBlockEntity rack = ServerRackBlock.getRack(level, rackPos);
                         if (rack != null) {
                             for (int slot = 0; slot < RackLayout.SLOT_COUNT; slot++) {
                                 if (!rack.getServer(slot).isEmpty()) {
-                                    add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, hdmi, pending, via);
+                                    add(out, level, new NetworkEndpoint(Kind.SERVER, rackPos, slot), lan, fiber, power, hdmi, usb, pending, via);
                                 }
                                 for (int u = slot * RackLayout.SERVER_U; u < (slot + 1) * RackLayout.SERVER_U; u++) {
                                     if (!rack.getSwitch(u).isEmpty()) {
                                         for (int p = 0; p < RackLayout.PLAIN_SWITCH_PORTS; p++) {
                                             add(out, level, new NetworkEndpoint(Kind.PLAIN_SWITCH_PORT, rackPos,
-                                                    RackLayout.plainSwitchPort(u, p)), lan, fiber, power, hdmi, pending, via);
+                                                    RackLayout.plainSwitchPort(u, p)), lan, fiber, power, hdmi, usb, pending, via);
                                         }
                                     }
                                 }
@@ -274,45 +289,49 @@ public final class PortHighlightRenderer {
                                     Kind fiberKind = RackDevices.fiberKind(kind);
                                     for (int fp = 0; fp < RackLayout.RACK_DEVICE_FIBER_PORTS; fp++) {
                                         add(out, level, new NetworkEndpoint(fiberKind, rackPos,
-                                                RackDevices.encodeFiberPort(idx, fp)), lan, fiber, power, hdmi, pending, via);
+                                                RackDevices.encodeFiberPort(idx, fp)), lan, fiber, power, hdmi, usb, pending, via);
                                     }
                                 }
                             }
                         }
                     } else if (state.getBlock() instanceof RouterBlock) {
                         BlockPos p = pos.immutable();
-                        add(out, level, new NetworkEndpoint(Kind.ROUTER_WAN, p, 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.ROUTER_WAN, p, 0), lan, fiber, power, hdmi, usb, pending, via);
                         for (int port = 0; port < RouterBlock.PORT_COUNT; port++) {
-                            add(out, level, new NetworkEndpoint(Kind.ROUTER_PORT, p, port), lan, fiber, power, hdmi, pending, via);
+                            add(out, level, new NetworkEndpoint(Kind.ROUTER_PORT, p, port), lan, fiber, power, hdmi, usb, pending, via);
                         }
                     } else if (state.getBlock() instanceof OntBlock) {
                         BlockPos p = pos.immutable();
-                        add(out, level, new NetworkEndpoint(Kind.ONT_LAN, p, 0), lan, fiber, power, hdmi, pending, via);
-                        add(out, level, new NetworkEndpoint(Kind.ONT_FIBER, p, 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.ONT_LAN, p, 0), lan, fiber, power, hdmi, usb, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.ONT_FIBER, p, 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof StandaloneSwitchBlock) {
                         BlockPos p = pos.immutable();
                         for (int port = 0; port < RackLayout.PLAIN_SWITCH_PORTS; port++) {
-                            add(out, level, new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, p, port), lan, fiber, power, hdmi, pending, via);
+                            add(out, level, new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, p, port), lan, fiber, power, hdmi, usb, pending, via);
                         }
                     } else if (state.getBlock() instanceof LaptopBlock) {
-                        add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.LAPTOP, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof PcBlock) {
                         BlockPos p = pos.immutable();
                         if (state.getValue(PcBlock.CLOSED)) {
-                            add(out, level, new NetworkEndpoint(Kind.PC, p, 0), lan, fiber, power, hdmi, pending, via);
+                            add(out, level, new NetworkEndpoint(Kind.PC, p, 0), lan, fiber, power, hdmi, usb, pending, via);
                         }
-                        add(out, level, new NetworkEndpoint(Kind.PC_HDMI, p, 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.PC_HDMI, p, 0), lan, fiber, power, hdmi, usb, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.PC_USB, p, 0), lan, fiber, power, hdmi, usb, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.PC_POWER, p, 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof MonitorBlock) {
-                        add(out, level, new NetworkEndpoint(Kind.MONITOR_HDMI, pos.immutable(), 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.MONITOR_HDMI, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
+                    } else if (state.getBlock() instanceof KeyboardBlock) {
+                        add(out, level, new NetworkEndpoint(Kind.KEYBOARD_USB, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof ServerBlock && state.getValue(ServerBlock.CLOSED)) {
-                        add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof PowerGeneratorBlock) {
-                        add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof PowerPanelBlock) {
                         BlockPos p = pos.immutable();
-                        add(out, level, new NetworkEndpoint(Kind.PANEL_INPUT, p, 0), lan, fiber, power, hdmi, pending, via);
+                        add(out, level, new NetworkEndpoint(Kind.PANEL_INPUT, p, 0), lan, fiber, power, hdmi, usb, pending, via);
                         for (int o = 0; o < PowerPanelBlock.OUTPUT_COUNT; o++) {
-                            add(out, level, new NetworkEndpoint(Kind.PANEL_OUTPUT, p, o), lan, fiber, power, hdmi, pending, via);
+                            add(out, level, new NetworkEndpoint(Kind.PANEL_OUTPUT, p, o), lan, fiber, power, hdmi, usb, pending, via);
                         }
                     }
                 }
@@ -322,10 +341,10 @@ public final class PortHighlightRenderer {
     }
 
     private static void add(List<Marker> out, Level level, NetworkEndpoint ep, boolean lan, boolean fiber,
-                            boolean power, boolean hdmi, @Nullable NetworkEndpoint pending, List<BlockPos> via) {
-        if (!isCompatible(ep, lan, fiber, power, hdmi, pending)) return;
+                            boolean power, boolean hdmi, boolean usb, @Nullable NetworkEndpoint pending, List<BlockPos> via) {
+        if (!isCompatible(ep, lan, fiber, power, hdmi, usb, pending)) return;
         if (ClientNetwork.isLinked(ep)) return;
-        if (pending != null && tooFar(pending, ep, lan, fiber, power, hdmi, via)) return;
+        if (pending != null && tooFar(pending, ep, lan, fiber, power, hdmi, usb, via)) return;
         Vec3 anchor = CableRenderer.anchor(level, ep);
         if (anchor != null) out.add(new Marker(ep, anchor));
     }

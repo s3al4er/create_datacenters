@@ -86,11 +86,13 @@ public final class ClientCutterHooks {
                 endpoint = NetworkHelper.resolveFiberEndpoint(level, state, pos, bhr.getDirection(), bhr.getLocation());
             }
             if (endpoint == null) {
-                if (state.getBlock() instanceof PowerGeneratorBlock) {
-                    endpoint = new NetworkEndpoint(Kind.GENERATOR, pos, 0);
-                } else if (state.getBlock() instanceof ServerRackBlock) {
-                    endpoint = new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
-                }
+                endpoint = NetworkHelper.resolveHdmiEndpoint(level, state, pos, bhr.getDirection(), bhr.getLocation());
+            }
+            if (endpoint == null) {
+                endpoint = NetworkHelper.resolveUsbEndpoint(level, state, pos, bhr.getDirection(), bhr.getLocation());
+            }
+            if (endpoint == null) {
+                endpoint = NetworkHelper.resolvePowerEndpoint(level, state, pos, bhr.getDirection(), bhr.getLocation());
             }
             if (endpoint != null) {
                 for (ClientNetwork.LinkView link : ClientNetwork.links()) {
