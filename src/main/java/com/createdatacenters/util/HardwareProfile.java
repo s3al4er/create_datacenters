@@ -1,5 +1,7 @@
 package com.createdatacenters.util;
 
+import com.createdatacenters.content.pc.PcData;
+import com.createdatacenters.content.pc.PcPart;
 import com.createdatacenters.content.server.ServerData;
 import com.createdatacenters.content.server.ServerPart;
 
@@ -15,6 +17,15 @@ public record HardwareProfile(String hostname, String cpuModel, int cpuSockets, 
     public static HardwareProfile laptop() {
         return new HardwareProfile("dcos", "DCOS Virtual CPU @ 3.20GHz", 1, 1, 3200.0,
                 2048000L, 0, "", 1, 1, true, true, false);
+    }
+
+    public static HardwareProfile pc(PcData data) {
+        int ramModules = data.get(PcPart.RAM);
+        return new HardwareProfile("pc", "Intel Core i9-14900K", 1, 24, 3200.0,
+                (long) ramModules * 32L * 1024L * 1024L,
+                data.get(PcPart.GPU), "NVIDIA GeForce RTX 4090",
+                data.get(PcPart.SSD), data.get(PcPart.PSU),
+                data.has(PcPart.MOTHERBOARD), data.has(PcPart.COOLER), false);
     }
 
     public static HardwareProfile server(ServerData data) {

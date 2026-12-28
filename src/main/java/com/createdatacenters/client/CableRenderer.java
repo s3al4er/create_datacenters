@@ -8,12 +8,15 @@ import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkHelper;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.server.ServerBlock;
 import com.createdatacenters.util.CableRouter;
+import com.createdatacenters.util.PcLayout;
 import com.createdatacenters.util.RackLayout;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -52,9 +55,11 @@ public final class CableRenderer {
     private static final ResourceLocation LAN_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_lan.png");
     private static final ResourceLocation POWER_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_power.png");
     private static final ResourceLocation FIBER_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_fiber.png");
+    private static final ResourceLocation HDMI_TEX = ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/cable_hdmi.png");
     private static final RenderType LAN_RT = RenderType.entityCutoutNoCull(LAN_TEX);
     private static final RenderType POWER_RT = RenderType.entityCutoutNoCull(POWER_TEX);
     private static final RenderType FIBER_RT = RenderType.entityCutoutNoCull(FIBER_TEX);
+    private static final RenderType HDMI_RT = RenderType.entityCutoutNoCull(HDMI_TEX);
     private static final double RADIUS = CableRouter.TUBE_RADIUS;
 
     /**
@@ -80,6 +85,7 @@ public final class CableRenderer {
         boolean drewLan = false;
         boolean drewPower = false;
         boolean drewFiber = false;
+        boolean drewHdmi = false;
         pose.pushPose();
         pose.translate(-cam.x, -cam.y, -cam.z);
         for (ClientNetwork.LinkView link : links) {
@@ -89,11 +95,13 @@ public final class CableRenderer {
             if (frustum != null && !routed.sections().isEmpty() && !anySectionVisible(frustum, routed.sections())) {
                 continue;
             }
+            boolean hdmi = isHdmi(link.a()) || isHdmi(link.b());
             boolean fiber = isFiber(link.a()) || isFiber(link.b());
             boolean power = isPower(link.a()) || isPower(link.b());
-            VertexConsumer vc = buffers.getBuffer(fiber ? FIBER_RT : power ? POWER_RT : LAN_RT);
+            VertexConsumer vc = buffers.getBuffer(hdmi ? HDMI_RT : fiber ? FIBER_RT : power ? POWER_RT : LAN_RT);
             drawCable(level, vc, pose, path, frustum, routed.sections(), OverlayTexture.NO_OVERLAY);
-            if (fiber) drewFiber = true;
+            if (hdmi) drewHdmi = true;
+            else if (fiber) drewFiber = true;
             else if (power) drewPower = true;
             else drewLan = true;
         }
@@ -101,6 +109,7 @@ public final class CableRenderer {
         if (drewLan) buffers.endBatch(LAN_RT);
         if (drewPower) buffers.endBatch(POWER_RT);
         if (drewFiber) buffers.endBatch(FIBER_RT);
+        if (drewHdmi) buffers.endBatch(HDMI_RT);
     }
 
     private static boolean anySectionVisible(Frustum frustum, List<CablePathCache.Section> sections) {
@@ -116,6 +125,10 @@ public final class CableRenderer {
 
     private static boolean isFiber(NetworkEndpoint e) {
         return NetworkHelper.isFiberKind(e.kind());
+    }
+
+    private static boolean isHdmi(NetworkEndpoint e) {
+        return e.kind() == Kind.PC_HDMI || e.kind() == Kind.MONITOR_HDMI;
     }
 
     /** World position where the cable plugs in (model pixel position rotated by the block's facing). */
@@ -210,6 +223,24 @@ public final class CableRenderer {
                 y = 2.0f;
                 z = 13.0f;
             }
+            case PC -> {
+                if (state.getBlock() instanceof PcBlock) facing = state.getValue(PcBlock.FACING);
+                x = PcLayout.PC_LAN_X_PX;
+                y = PcLayout.PC_LAN_Y_PX;
+                z = PcLayout.PC_LAN_Z_PX;
+            }
+            case PC_HDMI -> {
+                if (state.getBlock() instanceof PcBlock) facing = state.getValue(PcBlock.FACING);
+                x = PcLayout.PC_HDMI_X_PX;
+                y = PcLayout.PC_HDMI_Y_PX;
+                z = PcLayout.PC_HDMI_Z_PX;
+            }
+            case MONITOR_HDMI -> {
+                if (state.getBlock() instanceof MonitorBlock) facing = state.getValue(MonitorBlock.FACING);
+                x = PcLayout.MONITOR_HDMI_X_PX;
+                y = PcLayout.MONITOR_HDMI_Y_PX;
+                z = PcLayout.MONITOR_HDMI_Z_PX;
+            }
             case PANEL_INPUT -> {
                 if (state.getBlock() instanceof PowerPanelBlock) facing = state.getValue(PowerPanelBlock.FACING);
                 x = 8.0f;
@@ -289,6 +320,21 @@ public final class CableRenderer {
                 if (state.getBlock() instanceof StandaloneSwitchBlock) facing = state.getValue(StandaloneSwitchBlock.FACING);
                 dx = 0f;
                 dz = 1f;
+            }
+            case PC -> {
+                if (state.getBlock() instanceof PcBlock) facing = state.getValue(PcBlock.FACING);
+                dx = 0f;
+                dz = -1f; // LAN port on the rear panel
+            }
+            case PC_HDMI -> {
+                if (state.getBlock() instanceof PcBlock) facing = state.getValue(PcBlock.FACING);
+                dx = 0f;
+                dz = -1f; // HDMI port on the rear panel (graphics card)
+            }
+            case MONITOR_HDMI -> {
+                if (state.getBlock() instanceof MonitorBlock) facing = state.getValue(MonitorBlock.FACING);
+                dx = 0f;
+                dz = -1f; // HDMI port on the back of the monitor
             }
             case PANEL_OUTPUT -> {
                 if (state.getBlock() instanceof PowerPanelBlock) facing = state.getValue(PowerPanelBlock.FACING);

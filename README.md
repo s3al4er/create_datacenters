@@ -19,6 +19,16 @@ Current version: **0.1.5**.
   module and one PSU), RMB with an empty hand closes the lid. Closed servers can be picked up with
   Shift+RMB, mounted into racks, extracted from racks and placed back as blocks — all components
   are stored in block-entity NBT / item custom data and survive world saves.
+- **Desktop PC** — a **Fractal Design North ATX** tower that accepts its own PC components (separate
+  from server parts): **ASUS ROG STRIX Z790-E GAMING WIFI** motherboard, **Intel Core i9-14900K**
+  CPU, **Noctua NH-D15 chromax.black** cooler, up to 4 × **Corsair Vengeance DDR5-6000 32GB**
+  modules, **NVIDIA GeForce RTX 4090 Founders Edition**, **Corsair RM1000x SHIFT 1000W** PSU and
+  up to 2 × **Samsung 990 PRO 2TB** NVMe SSDs. On an assembled PC, RMB the front toggles power,
+  RMB a side face opens the side panel and Shift+RMB picks it up. Connect an **ASUS ROG Swift
+  PG27AQDM OLED** monitor with an **HDMI 2.1 cable** (64 blocks per segment, cable holders work,
+  cutters return the cable) and place a **Keychron Q1 Pro** keyboard within 8 blocks of the
+  monitor; RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
+  has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts.
 - **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), fiber
   (Core ↔ Core eBGP, Core ↔ Edge ↔ OLT ↔ ONT), rack power from a kinetic Create generator,
   RIR registry terminal (ASN + IPv4 prefixes, owner-locked deletion), 2U ISP devices

@@ -1,6 +1,8 @@
 package com.createdatacenters.client;
 
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.PcBlock;
+import com.createdatacenters.content.pc.PcBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,7 +62,16 @@ public final class DcosSessions {
             BlockPos pos = screen.laptopPos();
             if (!mc.level.isLoaded(pos)) continue;
             BlockState state = mc.level.getBlockState(pos);
-            if (!(state.getBlock() instanceof LaptopBlock) || !state.getValue(LaptopBlock.OPEN)) {
+            boolean usable;
+            if (state.getBlock() instanceof LaptopBlock) {
+                usable = state.getValue(LaptopBlock.OPEN);
+            } else if (state.getBlock() instanceof PcBlock) {
+                PcBlockEntity be = PcBlock.getBlockEntity(mc.level, pos);
+                usable = state.getValue(PcBlock.CLOSED) && be != null && be.getData().isOn();
+            } else {
+                usable = false;
+            }
+            if (!usable) {
                 reset(pos);
             }
         }

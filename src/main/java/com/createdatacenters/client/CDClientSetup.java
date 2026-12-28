@@ -16,6 +16,7 @@ public final class CDClientSetup {
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(CDBlockEntities.SERVER.get(), ServerBlockRenderer::new);
+        event.registerBlockEntityRenderer(CDBlockEntities.PC.get(), PcBlockRenderer::new);
         event.registerBlockEntityRenderer(CDBlockEntities.SERVER_RACK.get(), ServerRackRenderer::new);
         event.registerBlockEntityRenderer(CDBlockEntities.ROUTER.get(), CableBlockRenderer::new);
         event.registerBlockEntityRenderer(CDBlockEntities.CABLE_RENDER.get(), CableBlockRenderer::new);

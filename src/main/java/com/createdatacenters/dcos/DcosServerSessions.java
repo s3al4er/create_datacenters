@@ -4,6 +4,10 @@ import com.createdatacenters.client.DcosFs;
 import com.createdatacenters.client.DcosProcessManager;
 import com.createdatacenters.client.DcosShell;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.PcBlock;
+import com.createdatacenters.content.pc.PcBlockEntity;
+import com.createdatacenters.content.pc.PcData;
+import com.createdatacenters.content.pc.PcNetwork;
 import com.createdatacenters.content.network.NetworkData;
 import com.createdatacenters.content.network.NetworkEndpoint;
 import com.createdatacenters.content.network.NetworkEngine;
@@ -53,13 +57,15 @@ public final class DcosServerSessions {
     public static void open(ServerPlayer player, BlockPos pos) {
         if (!(player.level() instanceof ServerLevel level)) return;
         BlockState state = level.getBlockState(pos);
-        if (!(state.getBlock() instanceof LaptopBlock) || !state.getValue(LaptopBlock.OPEN)) {
+        boolean laptop = state.getBlock() instanceof LaptopBlock && state.getValue(LaptopBlock.OPEN);
+        boolean pc = state.getBlock() instanceof PcBlock && PcNetwork.canUseTerminal(level, pos);
+        if (!laptop && !pc) {
             player.connection.send(DcosScreenPayload.closed(pos));
             return;
         }
         Session session = SESSIONS.get(key(level, pos));
         if (session == null) {
-            session = new Session(level, pos.immutable());
+            session = new Session(level, pos.immutable(), pc);
             SESSIONS.put(key(level, pos), session);
         }
         session.subscribers.add(player.getUUID());
@@ -123,7 +129,19 @@ public final class DcosServerSessions {
             if (session.level.getServer() == null) continue;
             if (session.level.isLoaded(session.laptopPos)) {
                 BlockState state = session.level.getBlockState(session.laptopPos);
-                if (!(state.getBlock() instanceof LaptopBlock) || !state.getValue(LaptopBlock.OPEN)) {
+                boolean usable;
+                if (state.getBlock() instanceof LaptopBlock) {
+                    usable = state.getValue(LaptopBlock.OPEN);
+                } else if (state.getBlock() instanceof PcBlock) {
+                    usable = state.getValue(PcBlock.CLOSED);
+                    if (usable) {
+                        PcBlockEntity be = PcBlock.getBlockEntity(session.level, session.laptopPos);
+                        usable = be != null && be.getData().isOn();
+                    }
+                } else {
+                    usable = false;
+                }
+                if (!usable) {
                     reset(session.level, session.laptopPos);
                     continue;
                 }
@@ -142,17 +160,33 @@ public final class DcosServerSessions {
         final List<Screen> stack = new ArrayList<>();
         final Screen root;
         final Object lock = new Object();
+        final boolean pc;
         boolean dirty = true;
         long lastBroadcast = 0;
 
-        Session(ServerLevel level, BlockPos laptopPos) {
+        Session(ServerLevel level, BlockPos laptopPos, boolean pc) {
             this.level = level;
             this.laptopPos = laptopPos;
-            this.root = new Screen(this, null, null, -1, HardwareProfile.laptop(),
-                    DcosFsStore.forLaptop(level, laptopPos), false, "laptop");
+            this.pc = pc;
+            HardwareProfile hardware;
+            com.createdatacenters.client.DcosFs fs;
+            if (pc) {
+                PcBlockEntity be = PcBlock.getBlockEntity(level, laptopPos);
+                PcData data = be == null ? new PcData() : be.getData();
+                hardware = HardwareProfile.pc(data);
+                fs = DcosFsStore.forPc(level, laptopPos);
+            } else {
+                hardware = HardwareProfile.laptop();
+                fs = DcosFsStore.forLaptop(level, laptopPos);
+            }
+            this.root = new Screen(this, null, null, -1, hardware, fs, false, pc ? "pc" : "laptop");
             stack.add(root);
             root.initBootLines();
             dirty = true;
+        }
+
+        NetworkEndpoint endpoint() {
+            return new NetworkEndpoint(pc ? NetworkEndpoint.Kind.PC : NetworkEndpoint.Kind.LAPTOP, laptopPos, 0);
         }
 
         Screen top() {
@@ -615,7 +649,7 @@ public final class DcosServerSessions {
                 NetworkData net = NetworkData.get(session.level);
                 NetworkEndpoint ep = serverScreen && serverPos != null
                         ? new NetworkEndpoint(NetworkEndpoint.Kind.SERVER, serverPos, serverSlot)
-                        : new NetworkEndpoint(NetworkEndpoint.Kind.LAPTOP, session.laptopPos, 0);
+                        : session.endpoint();
                 NetworkEngine.IpConfig cfg = NetworkEngine.ipConfigForEndpoint(session.level, net, ep);
                 if (cfg == null) return null;
                 return new DcosShell.NetConfig(cfg.ipv4(), cfg.prefix(), cfg.cidr(),
@@ -630,7 +664,7 @@ public final class DcosServerSessions {
                 NetworkData net = NetworkData.get(session.level);
                 NetworkEndpoint ep = serverScreen && serverPos != null
                         ? new NetworkEndpoint(NetworkEndpoint.Kind.SERVER, serverPos, serverSlot)
-                        : new NetworkEndpoint(NetworkEndpoint.Kind.LAPTOP, session.laptopPos, 0);
+                        : session.endpoint();
                 return NetworkEngine.pingInternal(session.level, net, ep, target, count);
             } catch (Throwable t) {
                 return null;
@@ -644,7 +678,7 @@ public final class DcosServerSessions {
                     if (serverSlot >= 0) return NetworkEngine.isMountedServerOnline(session.level, net, serverPos, serverSlot);
                     return NetworkEngine.isStandaloneServerOnline(session.level, net, serverPos);
                 }
-                return NetworkEngine.laptopHasInternet(session.level, net, session.laptopPos);
+                return NetworkEngine.computerHasInternet(session.level, net, session.endpoint());
             } catch (Throwable t) {
                 return false;
             }
@@ -657,8 +691,7 @@ public final class DcosServerSessions {
                     return NetworkEngine.endpointHasRealInternet(session.level, net,
                             new NetworkEndpoint(NetworkEndpoint.Kind.SERVER, serverPos, serverSlot));
                 }
-                return NetworkEngine.endpointHasRealInternet(session.level, net,
-                        new NetworkEndpoint(NetworkEndpoint.Kind.LAPTOP, session.laptopPos, 0));
+                return NetworkEngine.endpointHasRealInternet(session.level, net, session.endpoint());
             } catch (Throwable t) {
                 return false;
             }

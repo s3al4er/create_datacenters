@@ -2,6 +2,7 @@ package com.createdatacenters.registry;
 
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.CableRenderBlockEntity;
+import com.createdatacenters.content.pc.PcBlockEntity;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.RouterBlockEntity;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
@@ -38,9 +39,14 @@ public final class CDBlockEntities {
                     .of(PowerPanelBlockEntity::new, CDBlocks.POWER_PANEL.get())
                     .build(null));
 
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PcBlockEntity>> PC =
+            BLOCK_ENTITIES.register("pc", () -> BlockEntityType.Builder
+                    .of(PcBlockEntity::new, CDBlocks.PC_CASE.get())
+                    .build(null));
+
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CableRenderBlockEntity>> CABLE_RENDER =
             BLOCK_ENTITIES.register("cable_render", () -> BlockEntityType.Builder
-                    .of(CableRenderBlockEntity::new, CDBlocks.LAPTOP.get(), CDBlocks.ONT.get())
+                    .of(CableRenderBlockEntity::new, CDBlocks.LAPTOP.get(), CDBlocks.ONT.get(), CDBlocks.MONITOR.get())
                     .build(null));
 
     public static void register(IEventBus modBus) {

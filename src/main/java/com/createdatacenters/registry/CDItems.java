@@ -5,8 +5,12 @@ import com.createdatacenters.content.HintBlockItem;
 import com.createdatacenters.content.isp.RackDeviceItem;
 import com.createdatacenters.content.network.CableCutterItem;
 import com.createdatacenters.content.network.FiberCableItem;
+import com.createdatacenters.content.network.HdmiCableItem;
 import com.createdatacenters.content.network.LanCableItem;
 import com.createdatacenters.content.network.PowerCableItem;
+import com.createdatacenters.content.pc.PcItem;
+import com.createdatacenters.content.pc.PcPart;
+import com.createdatacenters.content.pc.PcPartItem;
 import com.createdatacenters.content.server.PartItem;
 import com.createdatacenters.content.server.ServerItem;
 import com.createdatacenters.content.server.ServerPart;
@@ -78,6 +82,24 @@ public final class CDItems {
             props -> new HintBlockItem(CDBlocks.STANDALONE_SWITCH.get(), "tooltip.create_datacenters.standalone_switch.hint", props),
             new Item.Properties().stacksTo(16));
 
+    public static final DeferredItem<HintBlockItem> PC_CASE = ITEMS.registerItem("pc_case",
+            props -> new HintBlockItem(CDBlocks.PC_CASE.get(), "tooltip.create_datacenters.pc_case.hint", props),
+            new Item.Properties().stacksTo(8));
+
+    public static final DeferredItem<PcItem> PC = ITEMS.registerItem("pc",
+            props -> new PcItem(CDBlocks.PC_CASE.get(), props), new Item.Properties().stacksTo(1));
+
+    public static final DeferredItem<HintBlockItem> MONITOR = ITEMS.registerItem("monitor",
+            props -> new HintBlockItem(CDBlocks.MONITOR.get(), "tooltip.create_datacenters.monitor.hint", props),
+            new Item.Properties().stacksTo(16));
+
+    public static final DeferredItem<HintBlockItem> KEYBOARD = ITEMS.registerItem("keyboard",
+            props -> new HintBlockItem(CDBlocks.KEYBOARD.get(), "tooltip.create_datacenters.keyboard.hint", props),
+            new Item.Properties().stacksTo(16));
+
+    public static final DeferredItem<HdmiCableItem> HDMI_CABLE = ITEMS.registerItem("hdmi_cable",
+            HdmiCableItem::new, new Item.Properties().stacksTo(16));
+
     public static final DeferredItem<FiberCableItem> FIBER_CABLE = ITEMS.registerItem("fiber_cable",
             FiberCableItem::new, new Item.Properties().stacksTo(16));
 
@@ -114,6 +136,28 @@ public final class CDItems {
     /** Registry item for a server component. */
     public static Item itemFor(ServerPart part) {
         return PARTS.get(part).get();
+    }
+
+    private static final Map<PcPart, DeferredItem<PcPartItem>> PC_PARTS = new EnumMap<>(PcPart.class);
+
+    public static final DeferredItem<PcPartItem> PC_MOTHERBOARD = pcPart(PcPart.MOTHERBOARD);
+    public static final DeferredItem<PcPartItem> PC_CPU = pcPart(PcPart.CPU);
+    public static final DeferredItem<PcPartItem> PC_COOLER = pcPart(PcPart.COOLER);
+    public static final DeferredItem<PcPartItem> PC_RAM = pcPart(PcPart.RAM);
+    public static final DeferredItem<PcPartItem> PC_GPU = pcPart(PcPart.GPU);
+    public static final DeferredItem<PcPartItem> PC_PSU = pcPart(PcPart.PSU);
+    public static final DeferredItem<PcPartItem> PC_SSD = pcPart(PcPart.SSD);
+
+    private static DeferredItem<PcPartItem> pcPart(PcPart part) {
+        DeferredItem<PcPartItem> item = ITEMS.registerItem(part.key(),
+                props -> new PcPartItem(part, props), new Item.Properties());
+        PC_PARTS.put(part, item);
+        return item;
+    }
+
+    /** Registry item for a desktop PC component. */
+    public static Item itemFor(PcPart part) {
+        return PC_PARTS.get(part).get();
     }
 
     public static void register(IEventBus modBus) {

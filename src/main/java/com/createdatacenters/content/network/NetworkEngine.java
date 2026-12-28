@@ -3,6 +3,7 @@ package com.createdatacenters.content.network;
 import com.createdatacenters.content.isp.DeviceConfig;
 import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
@@ -415,9 +416,17 @@ public final class NetworkEngine {
         return false;
     }
 
+    /** Network endpoint of a desktop terminal machine: PC block or laptop. */
+    public static NetworkEndpoint computerEndpoint(Level level, BlockPos pos) {
+        return new NetworkEndpoint(level.getBlockState(pos).getBlock() instanceof PcBlock ? Kind.PC : Kind.LAPTOP, pos, 0);
+    }
+
     public static boolean laptopHasInternet(Level level, NetworkData net, BlockPos laptopPos) {
-        NetworkEndpoint laptop = new NetworkEndpoint(Kind.LAPTOP, laptopPos, 0);
-        for (NetworkEndpoint partner : net.partnersOf(laptop)) {
+        return computerHasInternet(level, net, new NetworkEndpoint(Kind.LAPTOP, laptopPos, 0));
+    }
+
+    public static boolean computerHasInternet(Level level, NetworkData net, NetworkEndpoint computer) {
+        for (NetworkEndpoint partner : net.partnersOf(computer)) {
             if (partner.kind() == Kind.ROUTER_PORT) {
                 if (routerHasInternet(level, net, partner.pos())) return true;
             } else if (partner.kind() == Kind.SWITCH_PORT) {
@@ -513,7 +522,7 @@ public final class NetworkEngine {
         String host = rawHost == null ? "" : rawHost.trim();
         if (host.startsWith("[") && host.endsWith("]") && host.length() > 2) host = host.substring(1, host.length() - 1);
         if (port < 1 || port > 65535) return SshResolution.fail("ssh: invalid port");
-        NetworkEndpoint laptop = new NetworkEndpoint(Kind.LAPTOP, laptopPos, 0);
+        NetworkEndpoint laptop = computerEndpoint(level, laptopPos);
         List<BlockPos> routers = routersForEndpoint(net, laptop);
         if (routers.isEmpty()) {
             return SshResolution.fail("ssh: connect to host " + host + " port " + port + ": Network is unreachable");
@@ -627,6 +636,7 @@ public final class NetworkEngine {
                     case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
+                    case PC -> "pc@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
                 out.add("LAN" + (port + 1) + " -> " + desc);
@@ -706,6 +716,9 @@ public final class NetworkEngine {
                     services.add(data.isOn() ? "powered ON" : "powered OFF");
                     services.add(data.hasSshPassword() ? "SSH 22 (Argon2id root password set)" : "SSH disabled (root password not set)");
                 }
+            } else if (ep.kind() == Kind.PC) {
+                label = "PC (" + ep.pos().getX() + "," + ep.pos().getY() + "," + ep.pos().getZ() + ")";
+                services.add("LAN client");
             } else {
                 label = "Laptop (" + ep.pos().getX() + "," + ep.pos().getY() + "," + ep.pos().getZ() + ")";
                 services.add("LAN client");
@@ -756,7 +769,7 @@ public final class NetworkEngine {
 
     private static void collectLanDevice(NetworkEndpoint ep, Set<NetworkEndpoint> found, Deque<SwitchDomain> domains,
                                          Set<SwitchDomain> visitedDomains) {
-        if (ep.kind() == Kind.SERVER || ep.kind() == Kind.LAPTOP) {
+        if (ep.kind() == Kind.SERVER || ep.kind() == Kind.LAPTOP || ep.kind() == Kind.PC) {
             found.add(ep);
             return;
         }
@@ -766,6 +779,7 @@ public final class NetworkEngine {
 
     private static String deviceKey(NetworkEndpoint ep) {
         if (ep.kind() == Kind.LAPTOP) return "laptop:" + ep.pos().asLong();
+        if (ep.kind() == Kind.PC) return "pc:" + ep.pos().asLong();
         return "server:" + ep.pos().asLong() + ":" + ep.port();
     }
 
@@ -788,6 +802,7 @@ public final class NetworkEngine {
                     case ROUTER_PORT -> "router@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
+                    case PC -> "pc@" + partner.pos().toShortString();
                     case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
@@ -817,6 +832,7 @@ public final class NetworkEngine {
                     case ROUTER_PORT -> "router@" + partner.pos().toShortString();
                     case SERVER -> "server@" + partner.pos().toShortString();
                     case LAPTOP -> "laptop@" + partner.pos().toShortString();
+                    case PC -> "pc@" + partner.pos().toShortString();
                     case SWITCH_PORT, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT -> "switch@" + partner.pos().toShortString();
                     default -> partner.describe().getString();
                 };
@@ -901,7 +917,7 @@ public final class NetworkEngine {
                         return PingResult.loss(d.ipv4(), 64, count);
                     }
                 }
-                double base = d.endpoint().kind() == Kind.LAPTOP ? 0.45 : 0.65;
+                double base = d.endpoint().kind() == Kind.LAPTOP || d.endpoint().kind() == Kind.PC ? 0.45 : 0.65;
                 return PingResult.ok(d.ipv4(), 64, rtts(count, base, 0.03));
             }
         }

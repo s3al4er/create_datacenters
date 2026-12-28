@@ -1,6 +1,8 @@
 package com.createdatacenters.content.network;
 
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
+import com.createdatacenters.content.pc.PcNetwork;
+import com.createdatacenters.dcos.DcosServerSessions;
 import com.createdatacenters.registry.CDItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -46,6 +48,12 @@ public final class CableCutting {
             return;
         }
         NetworkData.removeLink(level, target.a(), target.b());
+        if (target.a().kind() == Kind.MONITOR_HDMI) PcNetwork.refreshMonitor(level, target.a().pos());
+        if (target.b().kind() == Kind.MONITOR_HDMI) PcNetwork.refreshMonitor(level, target.b().pos());
+        if (level instanceof net.minecraft.server.level.ServerLevel sl) {
+            if (target.a().kind() == Kind.PC_HDMI) DcosServerSessions.reset(sl, target.a().pos());
+            if (target.b().kind() == Kind.PC_HDMI) DcosServerSessions.reset(sl, target.b().pos());
+        }
         BlockPos dropPos = BlockPos.containing(hit);
         Block.popResource(level, dropPos, new ItemStack(dropItem(target)));
         level.playSound(null, dropPos, SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.5f, 1.5f);
@@ -82,6 +90,9 @@ public final class CableCutting {
         }
         if (NetworkHelper.isFiberKind(ka) || NetworkHelper.isFiberKind(kb)) {
             return CDItems.FIBER_CABLE.get();
+        }
+        if (PcNetwork.isHdmiKind(ka) || PcNetwork.isHdmiKind(kb)) {
+            return CDItems.HDMI_CABLE.get();
         }
         return CDItems.LAN_CABLE.get();
     }

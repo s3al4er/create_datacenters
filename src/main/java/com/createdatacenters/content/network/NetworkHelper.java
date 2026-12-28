@@ -4,6 +4,8 @@ import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
 import com.createdatacenters.content.server.ServerBlock;
@@ -39,12 +41,13 @@ public final class NetworkHelper {
 
     /** LAN cable segment limit in blocks; each cable holder starts a new segment with a fresh limit. */
     public static final int MAX_LAN_SEGMENT_DISTANCE = 100;
+    public static final int MAX_HDMI_SEGMENT_DISTANCE = 64;
     private static final String PENDING_TAG = "PendingLink";
     private static final String PENDING_VIA_TAG = "PendingVia";
 
     public static boolean isNetworkCable(ItemStack stack) {
         return stack.getItem() instanceof LanCableItem || stack.getItem() instanceof PowerCableItem
-                || stack.getItem() instanceof FiberCableItem;
+                || stack.getItem() instanceof FiberCableItem || stack.getItem() instanceof HdmiCableItem;
     }
 
     // --- pending endpoint stored on the cable item ---------------------------------------------
@@ -149,6 +152,12 @@ public final class NetworkHelper {
             int port = Mth.clamp(Math.round((m[0] - 3.5f) / 1.25f), 0, RackLayout.PLAIN_SWITCH_PORTS - 1);
             return new NetworkEndpoint(Kind.STANDALONE_SWITCH_PORT, pos, port);
         }
+        if (state.getBlock() instanceof PcBlock) {
+            if (!state.getValue(PcBlock.CLOSED)) return null;
+            Direction facing = state.getValue(PcBlock.FACING);
+            if (clickedFace != facing.getOpposite()) return null;
+            return new NetworkEndpoint(Kind.PC, pos, 0);
+        }
         BlockKind kind = kindOf(state);
         switch (kind) {
             case ROUTER -> {
@@ -205,13 +214,14 @@ public final class NetworkHelper {
         }
     }
 
-    private enum BlockKind {ROUTER, RACK, SERVER, LAPTOP, ONT, OTHER}
+    private enum BlockKind {ROUTER, RACK, SERVER, LAPTOP, PC, ONT, OTHER}
 
     private static BlockKind kindOf(BlockState state) {
         if (state.getBlock() instanceof RouterBlock) return BlockKind.ROUTER;
         if (state.getBlock() instanceof ServerRackBlock) return BlockKind.RACK;
         if (state.getBlock() instanceof ServerBlock) return BlockKind.SERVER;
         if (state.getBlock() instanceof LaptopBlock) return BlockKind.LAPTOP;
+        if (state.getBlock() instanceof PcBlock) return BlockKind.PC;
         if (state.getBlock() instanceof com.createdatacenters.content.isp.OntBlock) return BlockKind.ONT;
         return BlockKind.OTHER;
     }
@@ -224,10 +234,12 @@ public final class NetworkHelper {
         boolean rackSwitchB = kb == Kind.SWITCH_PORT || kb == Kind.PLAIN_SWITCH_PORT;
         boolean switchKindA = rackSwitchA || ka == Kind.STANDALONE_SWITCH_PORT;
         boolean switchKindB = rackSwitchB || kb == Kind.STANDALONE_SWITCH_PORT;
-        boolean pair = (ka == Kind.ROUTER_PORT && (switchKindB || kb == Kind.SERVER || kb == Kind.LAPTOP))
-                || (kb == Kind.ROUTER_PORT && (switchKindA || ka == Kind.SERVER || ka == Kind.LAPTOP))
-                || (switchKindA && (kb == Kind.SERVER || kb == Kind.LAPTOP || switchKindB))
-                || (switchKindB && (ka == Kind.SERVER || ka == Kind.LAPTOP || switchKindA))
+        boolean clientA = ka == Kind.SERVER || ka == Kind.LAPTOP || ka == Kind.PC;
+        boolean clientB = kb == Kind.SERVER || kb == Kind.LAPTOP || kb == Kind.PC;
+        boolean pair = (ka == Kind.ROUTER_PORT && (switchKindB || clientB))
+                || (kb == Kind.ROUTER_PORT && (switchKindA || clientA))
+                || (switchKindA && (clientB || switchKindB))
+                || (switchKindB && (clientA || switchKindA))
                 || (ka == Kind.ROUTER_WAN && kb == Kind.ONT_LAN)
                 || (kb == Kind.ROUTER_WAN && ka == Kind.ONT_LAN);
         if (!pair) return false;
@@ -248,14 +260,46 @@ public final class NetworkHelper {
      * and the number of holders are unlimited.
      */
     public static boolean lanRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
-        if (via == null || via.isEmpty()) return tooFar(a, b);
-        double maxSq = (double) MAX_LAN_SEGMENT_DISTANCE * MAX_LAN_SEGMENT_DISTANCE;
+        return routeTooFar(a, b, via, MAX_LAN_SEGMENT_DISTANCE);
+    }
+
+    public static boolean hdmiRouteTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via) {
+        return routeTooFar(a, b, via, MAX_HDMI_SEGMENT_DISTANCE);
+    }
+
+    private static boolean routeTooFar(NetworkEndpoint a, NetworkEndpoint b, List<BlockPos> via, int maxDistance) {
+        double maxSq = (double) maxDistance * maxDistance;
+        if (via == null || via.isEmpty()) return a.pos().distSqr(b.pos()) > maxSq;
         BlockPos prev = a.pos();
         for (BlockPos p : via) {
             if (prev.distSqr(p) > maxSq) return true;
             prev = p;
         }
         return prev.distSqr(b.pos()) > maxSq;
+    }
+
+    /** Resolves an HDMI port: the back of a PC tower or the back of a monitor. */
+    @Nullable
+    public static NetworkEndpoint resolveHdmiEndpoint(Level level, BlockState state, BlockPos pos, Direction clickedFace, Vec3 hitLocation) {
+        if (state.getBlock() instanceof PcBlock) {
+            Direction facing = state.getValue(PcBlock.FACING);
+            if (clickedFace != facing.getOpposite()) return null;
+            float[] m = RackLayout.toModelPx(pos, hitLocation, facing);
+            if (m[0] < 4.2f || m[0] > 8.6f || m[1] < 2.2f || m[1] > 6.6f) return null;
+            return new NetworkEndpoint(Kind.PC_HDMI, pos, 0);
+        }
+        if (state.getBlock() instanceof MonitorBlock) {
+            Direction facing = state.getValue(MonitorBlock.FACING);
+            if (clickedFace != facing.getOpposite()) return null;
+            return new NetworkEndpoint(Kind.MONITOR_HDMI, pos, 0);
+        }
+        return null;
+    }
+
+    public static boolean canLinkHdmi(NetworkEndpoint a, NetworkEndpoint b) {
+        if (a.equals(b)) return false;
+        return (a.kind() == Kind.PC_HDMI && b.kind() == Kind.MONITOR_HDMI)
+                || (a.kind() == Kind.MONITOR_HDMI && b.kind() == Kind.PC_HDMI);
     }
 
     /** Resolves a power cable endpoint: generator, rack power inlet or panel input/output port. */

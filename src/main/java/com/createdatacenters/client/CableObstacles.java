@@ -1,6 +1,10 @@
 package com.createdatacenters.client;
 
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.KeyboardBlock;
+import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.pc.PcBlock;
+import com.createdatacenters.util.PcLayout;
 import com.createdatacenters.content.network.CableHolderBlock;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
@@ -60,6 +64,25 @@ public final class CableObstacles {
 
     private static final float[][] SERVER_LID = {
             {1.95f, RackLayout.SERVER_HEIGHT_PX, 1.45f, 14.05f, RackLayout.LID_TOP_PX, 15.05f}
+    };
+
+    private static final float[][] PC_CASE_BOXES = {
+            {PcLayout.CASE_X0_PX, 0f, PcLayout.CASE_Z0_PX, PcLayout.CASE_X1_PX, PcLayout.CASE_HEIGHT_PX, PcLayout.CASE_Z1_PX}
+    };
+
+    private static final float[][] PC_CASE_PANEL = {
+            {PcLayout.CASE_X0_PX, PcLayout.CASE_HEIGHT_PX, PcLayout.CASE_Z0_PX,
+                    PcLayout.CASE_X1_PX, PcLayout.CASE_HEIGHT_PX + 0.35f, PcLayout.CASE_Z1_PX}
+    };
+
+    private static final float[][] MONITOR_BOXES = {
+            {PcLayout.MONITOR_X0_PX, 0f, PcLayout.MONITOR_Z0_PX,
+                    PcLayout.MONITOR_X1_PX, PcLayout.MONITOR_HEIGHT_PX, PcLayout.MONITOR_Z1_PX}
+    };
+
+    private static final float[][] KEYBOARD_BOXES = {
+            {PcLayout.KEYBOARD_X0_PX, 0f, PcLayout.KEYBOARD_Z0_PX,
+                    PcLayout.KEYBOARD_X1_PX, PcLayout.KEYBOARD_HEIGHT_PX, PcLayout.KEYBOARD_Z1_PX}
     };
 
     private static final float[][] ROUTER_BOXES = {
@@ -160,6 +183,20 @@ public final class CableObstacles {
         if (state.getBlock() instanceof LaptopBlock) {
             Direction facing = state.getValue(LaptopBlock.FACING);
             addModelBoxes(out, pos, facing, LAPTOP_BOXES);
+            return;
+        }
+        if (state.getBlock() instanceof PcBlock) {
+            Direction facing = state.getValue(PcBlock.FACING);
+            addModelBoxes(out, pos, facing, PC_CASE_BOXES);
+            if (state.getValue(PcBlock.CLOSED)) addModelBoxes(out, pos, facing, PC_CASE_PANEL);
+            return;
+        }
+        if (state.getBlock() instanceof MonitorBlock) {
+            addModelBoxes(out, pos, state.getValue(MonitorBlock.FACING), MONITOR_BOXES);
+            return;
+        }
+        if (state.getBlock() instanceof KeyboardBlock) {
+            addModelBoxes(out, pos, state.getValue(KeyboardBlock.FACING), KEYBOARD_BOXES);
             return;
         }
         if (state.getBlock() instanceof RouterBlock) {

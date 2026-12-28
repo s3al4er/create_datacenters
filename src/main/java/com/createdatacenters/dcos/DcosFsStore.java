@@ -42,6 +42,15 @@ public final class DcosFsStore {
         return "server_" + sanitize(data.deviceId());
     }
 
+    public static String pcKey(ServerLevel level, BlockPos pos) {
+        return "pc_" + sanitize(level.dimension().location().toString()) + "_"
+                + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
+    }
+
+    public static DcosFs forPc(ServerLevel level, BlockPos pos) {
+        return get(level.getServer(), pcKey(level, pos));
+    }
+
     public static DcosFs forLaptop(ServerLevel level, BlockPos pos) {
         return get(level.getServer(), laptopKey(level, pos));
     }

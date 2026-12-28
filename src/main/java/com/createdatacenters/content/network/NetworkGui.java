@@ -6,6 +6,7 @@ import com.createdatacenters.content.isp.GuiSyncPayload;
 import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
@@ -693,8 +694,12 @@ public final class NetworkGui {
      */
     public static SshAuthOutcome authenticateSsh(Level level, BlockPos laptopPos, String host, int port,
                                                  String user, String password) {
-        if (laptopPos == null || !(level.getBlockState(laptopPos).getBlock() instanceof LaptopBlock)) {
-            return new SshAuthOutcome(false, BlockPos.ZERO, -1, "ssh: laptop not found", null, null);
+        if (laptopPos == null) {
+            return new SshAuthOutcome(false, BlockPos.ZERO, -1, "ssh: computer not found", null, null);
+        }
+        net.minecraft.world.level.block.Block sourceBlock = level.getBlockState(laptopPos).getBlock();
+        if (!(sourceBlock instanceof LaptopBlock || sourceBlock instanceof PcBlock)) {
+            return new SshAuthOutcome(false, BlockPos.ZERO, -1, "ssh: computer not found", null, null);
         }
         if (!"root".equals(user)) {
             return new SshAuthOutcome(false, BlockPos.ZERO, -1, "Permission denied (only root can log in).", null, null);

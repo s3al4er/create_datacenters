@@ -68,7 +68,7 @@ public final class ClientNetwork {
             case RACK_POWER, SWITCH_PORT, SERVER, CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT -> 0;
             case ROUTER_PORT, ROUTER_WAN -> 1;
             case ONT_LAN, ONT_FIBER -> 2;
-            case LAPTOP -> 3;
+            case LAPTOP, PC -> 3;
             default -> 4;
         };
     }

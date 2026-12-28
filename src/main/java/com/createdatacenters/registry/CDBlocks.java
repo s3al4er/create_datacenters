@@ -6,6 +6,9 @@ import com.createdatacenters.content.network.CableHolderBlock;
 import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.isp.RirBlock;
 import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.KeyboardBlock;
+import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.RouterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
@@ -79,6 +82,28 @@ public final class CDBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion()
                     .lightLevel(state -> state.getValue(LaptopBlock.OPEN) ? 7 : 0)));
+
+    public static final DeferredBlock<PcBlock> PC_CASE = BLOCKS.register("pc_case",
+            () -> new PcBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(2.0f, 4.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
+    public static final DeferredBlock<MonitorBlock> MONITOR = BLOCKS.register("monitor",
+            () -> new MonitorBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(1.5f, 3.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()
+                    .lightLevel(state -> state.getValue(MonitorBlock.ON) ? 9 : 0)));
+
+    public static final DeferredBlock<KeyboardBlock> KEYBOARD = BLOCKS.register("keyboard",
+            () -> new KeyboardBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(1.0f, 2.0f)
+                    .sound(SoundType.WOOD)
+                    .noOcclusion()));
 
     public static final DeferredBlock<StandaloneSwitchBlock> STANDALONE_SWITCH = BLOCKS.register("standalone_switch",
             () -> new StandaloneSwitchBlock(BlockBehaviour.Properties.of()

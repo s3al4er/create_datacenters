@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "closed=false,facing=south": {
+      "model": "create_datacenters:block/pc_case_open"
+    },
+    "closed=false,facing=west": {
+      "model": "create_datacenters:block/pc_case_open",
+      "y": 90
+    },
+    "closed=false,facing=north": {
+      "model": "create_datacenters:block/pc_case_open",
+      "y": 180
+    },
+    "closed=false,facing=east": {
+      "model": "create_datacenters:block/pc_case_open",
+      "y": 270
+    },
+    "closed=true,facing=south": {
+      "model": "create_datacenters:block/pc_case_closed"
+    },
+    "closed=true,facing=west": {
+      "model": "create_datacenters:block/pc_case_closed",
+      "y": 90
+    },
+    "closed=true,facing=north": {
+      "model": "create_datacenters:block/pc_case_closed",
+      "y": 180
+    },
+    "closed=true,facing=east": {
+      "model": "create_datacenters:block/pc_case_closed",
+      "y": 270
+    }
+  }
+}

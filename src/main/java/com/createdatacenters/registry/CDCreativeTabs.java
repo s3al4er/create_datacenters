@@ -1,6 +1,7 @@
 package com.createdatacenters.registry;
 
 import com.createdatacenters.CreateDatacenters;
+import com.createdatacenters.content.pc.PcPart;
 import com.createdatacenters.content.server.ServerPart;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -26,6 +27,14 @@ public final class CDCreativeTabs {
                 for (ServerPart part : ServerPart.values()) {
                     output.accept(CDItems.itemFor(part));
                 }
+                output.accept(CDItems.PC_CASE.get());
+                output.accept(CDItems.PC.get());
+                for (PcPart part : PcPart.values()) {
+                    output.accept(CDItems.itemFor(part));
+                }
+                output.accept(CDItems.MONITOR.get());
+                output.accept(CDItems.KEYBOARD.get());
+                output.accept(CDItems.HDMI_CABLE.get());
                 output.accept(CDItems.ROUTER.get());
                 output.accept(CDItems.POWER_GENERATOR.get());
                 output.accept(CDItems.POWER_PANEL.get());

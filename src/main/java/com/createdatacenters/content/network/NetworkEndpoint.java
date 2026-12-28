@@ -12,7 +12,7 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
         ROUTER_PORT, SWITCH_PORT, SERVER, GENERATOR, RACK_POWER,
         ROUTER_WAN, LAPTOP, ONT_FIBER, ONT_LAN,
         CORE_FIBER, EDGE_FIBER, OLT_FIBER, PLAIN_SWITCH_PORT, STANDALONE_SWITCH_PORT,
-        PANEL_INPUT, PANEL_OUTPUT
+        PANEL_INPUT, PANEL_OUTPUT, PC, PC_HDMI, MONITOR_HDMI
     }
 
     public CompoundTag save() {
@@ -53,6 +53,9 @@ public record NetworkEndpoint(Kind kind, BlockPos pos, int port) {
             case STANDALONE_SWITCH_PORT -> Component.translatable("endpoint.create_datacenters.standalone_switch", port + 1);
             case PANEL_INPUT -> Component.translatable("endpoint.create_datacenters.panel_input");
             case PANEL_OUTPUT -> Component.translatable("endpoint.create_datacenters.panel_output", port + 1);
+            case PC -> Component.translatable("endpoint.create_datacenters.pc");
+            case PC_HDMI -> Component.translatable("endpoint.create_datacenters.pc_hdmi");
+            case MONITOR_HDMI -> Component.translatable("endpoint.create_datacenters.monitor_hdmi");
         };
     }
 
