@@ -1,6 +1,7 @@
 package com.createdatacenters.client;
 
 import com.createdatacenters.client.lua.DcosLua;
+import com.createdatacenters.dcos.DcosConfig;
 import com.createdatacenters.dcos.ScriptResourceManager;
 import com.createdatacenters.client.python.DcosPython;
 import com.createdatacenters.client.python.PyEnv;
@@ -38,7 +39,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -126,7 +129,7 @@ public final class DcosShell {
 
     public static final List<String> APPLETS = List.of(
             "ash", "base64", "basename", "busybox", "cat", "chgrp", "chmod", "chown", "clear", "cmp", "cp",
-            "cut", "date", "dd", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr",
+            "cut", "date", "dcllm", "dd", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr",
             "false", "find", "free", "grep", "groups", "halt", "head", "hexdump", "hostname", "id",
             "ifconfig", "ip", "kill", "killall", "less", "ln", "ls", "lsmod", "lspci", "lsusb",
             "lua", "md5sum", "mkdir", "mktemp", "more", "mount", "mv", "nano", "netstat", "nslookup", "nvidia-smi", "od",
@@ -152,6 +155,24 @@ public final class DcosShell {
     private final Object owner;
     private final int shellPid;
     private volatile boolean disposed = false;
+    private volatile ChatSession activeChat;
+    private volatile Thread chatWorker;
+
+    private static final class ChatSession {
+        final String repo;
+        final BlockingQueue<String> queue = new LinkedBlockingQueue<>();
+        ChatSession(String repo) { this.repo = repo; }
+        String prompt() { return "you> "; }
+    }
+
+    public boolean inChat() { return activeChat != null; }
+
+    public String chatPrompt() { return activeChat != null ? activeChat.prompt() : "you> "; }
+
+    public void feedChat(String line) {
+        ChatSession chat = activeChat;
+        if (chat != null) chat.queue.offer(line == null ? "" : line);
+    }
     private boolean busy = false;
     private DcosProcessManager.Proc foregroundProc;
     private ScriptSession activeRepl;
@@ -187,6 +208,8 @@ public final class DcosShell {
     }
 
     public String prompt() {
+        ChatSession chat = activeChat;
+        if (chat != null) return chat.prompt();
         if (activeRepl != null) return replBusy ? "" : activeRepl.prompt();
         return "root@" + env.getOrDefault("HOSTNAME", "dcos") + ":" + (cwd.equals("/root") ? "~" : cwd) + "# ";
     }
@@ -205,6 +228,11 @@ public final class DcosShell {
 
     public void execute(String line) {
         if (line == null || disposed) return;
+        ChatSession chatInput = activeChat;
+        if (chatInput != null) {
+            chatInput.queue.offer(line);
+            return;
+        }
         if (activeRepl != null) {
             if (replBusy) {
                 host.print("sh: interpreter is busy (Ctrl+C to interrupt)");
@@ -245,6 +273,10 @@ public final class DcosShell {
         List<String> tokens = tokenize(trimmed);
         if (tokens.isEmpty()) return;
         if (!hasShellOperators(tokens)) {
+            if (tokens.get(0).equals("dcllm")) {
+                runDcllm(tokens);
+                return;
+            }
             if (tokens.get(0).equals("curl")) {
                 runCurlAsync(tokens);
                 return;
@@ -285,7 +317,7 @@ public final class DcosShell {
     }
 
     public boolean isBusy() {
-        return busy;
+        return busy || activeChat != null;
     }
 
     public boolean inRepl() {
@@ -297,6 +329,11 @@ public final class DcosShell {
     }
 
     public void interruptForeground() {
+        if (activeChat != null) {
+            Thread t = chatWorker;
+            if (t != null) t.interrupt();
+            return;
+        }
         if (activeRepl != null) {
             Thread t = replWorker;
             if (replBusy && t != null) t.interrupt();
@@ -318,6 +355,9 @@ public final class DcosShell {
     public void dispose() {
         disposed = true;
         busy = false;
+        Thread cw = chatWorker;
+        if (cw != null) cw.interrupt();
+        activeChat = null;
         Thread rw = replWorker;
         if (rw != null) rw.interrupt();
         replBusy = false;
@@ -649,6 +689,7 @@ public final class DcosShell {
             case "jobs": return cmdJobs();
             case "python", "python3": return runScriptSync(args, stdin, false);
             case "lua": return runScriptSync(args, stdin, true);
+            case "dcllm": return "dcllm: use 'dcllm run <owner/model>', 'dcllm list' or 'dcllm clean'";
             case "pidof": return cmdPidof(args);
             case "dmesg": return readText("/var/log/dcos.log");
             case "lsmod": return "Module                  Size  Used by\n"
@@ -704,7 +745,7 @@ public final class DcosShell {
                 + "  uname hostname whoami id groups tty who w date uptime free ps top kill pidof\n"
                 + "  dmesg lsmod lspci lsusb mount umount sync ifconfig ip route netstat nslookup ping wget ssh nvidia-smi\n"
                 + "  env printenv export unset set which type history yes seq expr printf clear reset\n"
-                + "  python python3 lua sleep jobs\n"
+                + "  python python3 lua dcllm sleep jobs\n"
                 + "  reboot poweroff halt exit logout busybox sh\n"
                 + "Supports pipes (|), redirection (>, >>, <), background jobs (&) and quoting.";
     }
@@ -2557,6 +2598,135 @@ public final class DcosShell {
         } catch (NumberFormatException e) {
             return "expr: non-integer argument";
         }
+    }
+
+    // --- dcllm: local LLM runtime -------------------------------------------------------------
+
+    private void runDcllm(List<String> tokens) {
+        String sub = tokens.size() < 2 ? "help" : tokens.get(1);
+        if (sub.equals("help") || sub.equals("--help") || sub.equals("-h")) {
+            host.print("Usage: dcllm run <owner/model>   download from Hugging Face and start interactive chat");
+            host.print("       dcllm list                 list downloaded models");
+            host.print("       dcllm clean                remove all downloaded models");
+            host.print("Chat commands: /clear - reset context, /exit - close chat");
+            return;
+        }
+        if (sub.equals("clean")) {
+            if (!fs.exists(DcosLlm.CACHE_ROOT)) {
+                host.print("dcllm: no cached models");
+                return;
+            }
+            DcosLlm.clean(fs);
+            host.print("dcllm: removed all cached models");
+            return;
+        }
+        if (sub.equals("list")) {
+            List<String> models = DcosLlm.listModels(fs);
+            if (models.isEmpty()) {
+                host.print("dcllm: no downloaded models");
+            } else {
+                for (String m : models) host.print(m);
+            }
+            return;
+        }
+        if (!sub.equals("run")) {
+            host.print("dcllm: unknown command '" + sub + "' (try 'dcllm help')");
+            return;
+        }
+        if (tokens.size() < 3) {
+            host.print("dcllm: missing model name (usage: dcllm run <owner/model>)");
+            return;
+        }
+        String repo = tokens.get(2);
+        try {
+            DcosLlm.validateRepo(repo);
+        } catch (DcosLlm.LlmException e) {
+            host.print("dcllm: " + e.getMessage());
+            return;
+        }
+        boolean cached = DcosLlm.isCached(fs, repo);
+        if (!cached) {
+            if (!host.hasInternet()) {
+                host.print("dcllm: network is unreachable (no ISP uplink)");
+                return;
+            }
+            if (!host.hasRealInternet()) {
+                host.print("dcllm: no route to the real Internet (enable Internet transit on a reachable Core Router)");
+                return;
+            }
+        }
+        if (activeChat != null) {
+            host.print("dcllm: a chat is already open");
+            return;
+        }
+        final ChatSession session = new ChatSession(repo);
+        activeChat = session;
+        final String commandLine = "dcllm run " + repo;
+        procs.spawn(commandLine, owner, false, p -> {
+            chatWorker = Thread.currentThread();
+            java.util.function.Consumer<String> out = text -> {
+                if (text == null) return;
+                host.runLater(() -> {
+                    if (!disposed) host.print(text);
+                });
+            };
+            try {
+                out.accept("dcllm: preparing " + repo + " ...");
+                DcosLlm.ensureModel(fs, repo, DcosConfig.maxModelSizeB(), out);
+                out.accept("dcllm: loading model into memory ...");
+                DcosLlm.ChatEngine engine = DcosLlm.loadChat(fs, repo);
+                if (disposed) return;
+                out.accept("dcllm: ready (" + repo + ", context " + engine.maxContext() + " tokens)");
+                out.accept("dcllm: type /clear to clear context, /exit to close chat");
+                while (!disposed && activeChat == session) {
+                    String line;
+                    try {
+                        line = session.queue.take();
+                    } catch (InterruptedException e) {
+                        if (disposed) break;
+                        out.accept("^C");
+                        continue;
+                    }
+                    String trimmed = line == null ? "" : line.trim();
+                    if (trimmed.equals("/exit")) {
+                        out.accept("dcllm: chat closed");
+                        break;
+                    }
+                    if (trimmed.equals("/clear")) {
+                        engine.clearContext();
+                        out.accept("dcllm: context cleared");
+                        continue;
+                    }
+                    if (trimmed.equals("/help")) {
+                        out.accept("dcllm: /clear - clear context, /exit - close chat");
+                        continue;
+                    }
+                    if (trimmed.isEmpty()) continue;
+                    if (engine.contextTokens() + engine.countTokens(trimmed) + 80 > engine.maxContext()) {
+                        engine.clearContext();
+                        out.accept("dcllm: context window full - context cleared");
+                    }
+                    try {
+                        String reply = engine.respond(trimmed);
+                        out.accept("assistant> " + (reply.isEmpty() ? "(empty response)" : reply));
+                    } catch (InterruptedException ie) {
+                        engine.clearContext();
+                        if (disposed) break;
+                        out.accept("^C (generation interrupted, context cleared)");
+                    }
+                }
+            } catch (DcosLlm.LlmException e) {
+                out.accept("dcllm: " + e.getMessage());
+            } catch (InterruptedException e) {
+                if (!disposed) out.accept("dcllm: interrupted");
+            } catch (Throwable t) {
+                if (!disposed) out.accept("dcllm: error: " + t);
+            } finally {
+                procs.retire(p);
+                if (activeChat == session) activeChat = null;
+                if (chatWorker == Thread.currentThread()) chatWorker = null;
+            }
+        });
     }
 
     // --- real HTTP curl -----------------------------------------------------------------------

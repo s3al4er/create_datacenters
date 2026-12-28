@@ -5,6 +5,11 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.io.IOException;
+import java.util.UUID;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -71,6 +76,15 @@ public final class DcosFs {
             modesTag.add(c);
         }
         tag.put("modes", modesTag);
+        ListTag blobsTag = new ListTag();
+        for (Map.Entry<String, BlobEntry> e : blobs.entrySet()) {
+            CompoundTag c = new CompoundTag();
+            c.putString("p", e.getKey());
+            c.putString("f", e.getValue().fileName);
+            c.putLong("s", e.getValue().size);
+            blobsTag.add(c);
+        }
+        tag.put("blobs", blobsTag);
         return tag;
     }
 
@@ -80,6 +94,7 @@ public final class DcosFs {
             dirs.clear();
             files.clear();
             modes.clear();
+            blobs.clear();
             ListTag dirsTag = tag.getList("dirs", Tag.TAG_COMPOUND);
             for (int i = 0; i < dirsTag.size(); i++) dirs.add(dirsTag.getCompound(i).getString("p"));
             ListTag filesTag = tag.getList("files", Tag.TAG_COMPOUND);
@@ -91,6 +106,11 @@ public final class DcosFs {
             for (int i = 0; i < modesTag.size(); i++) {
                 CompoundTag c = modesTag.getCompound(i);
                 modes.put(c.getString("p"), c.getString("m"));
+            }
+            ListTag blobsTag = tag.getList("blobs", Tag.TAG_COMPOUND);
+            for (int i = 0; i < blobsTag.size(); i++) {
+                CompoundTag c = blobsTag.getCompound(i);
+                blobs.put(c.getString("p"), new BlobEntry(c.getString("f"), c.getLong("s")));
             }
             if (!dirs.contains("/")) {
                 dirs.add("/");
@@ -110,6 +130,25 @@ public final class DcosFs {
     private final Set<String> dirs = new TreeSet<>();
     private final Map<String, String> files = new LinkedHashMap<>();
     private final Map<String, String> modes = new HashMap<>();
+    /** Binary files (e.g. LLM weights) stored in a side directory so the NBT stays small. */
+    private static final class BlobEntry {
+        final String fileName;
+        final long size;
+        BlobEntry(String fileName, long size) { this.fileName = fileName; this.size = size; }
+    }
+    private final Map<String, BlobEntry> blobs = new LinkedHashMap<>();
+    private Path blobRoot;
+
+    public synchronized void setBlobRoot(Path dir) {
+        this.blobRoot = dir;
+    }
+
+    private Path blobDir() {
+        if (blobRoot == null) {
+            blobRoot = Paths.get(System.getProperty("java.io.tmpdir"), "dcos-fs-blobs", "default");
+        }
+        return blobRoot;
+    }
 
     private DcosFs() {
         seed();
@@ -172,7 +211,7 @@ public final class DcosFs {
             modes.put("/bin/" + applet, "lrwxrwxrwx");
         }
         for (String applet : new String[]{"nano", "vi", "vim", "less", "more", "whoami", "id", "wget",
-                "python", "python3", "lua"}) {
+                "python", "python3", "lua", "dcllm"}) {
             files.put("/usr/bin/" + applet, "");
             modes.put("/usr/bin/" + applet, "lrwxrwxrwx");
         }
@@ -222,11 +261,15 @@ public final class DcosFs {
     }
 
     public synchronized boolean isFile(String abs) {
-        return files.containsKey(abs);
+        return files.containsKey(abs) || blobs.containsKey(abs);
     }
 
     public synchronized boolean exists(String abs) {
-        return dirs.contains(abs) || files.containsKey(abs);
+        return dirs.contains(abs) || files.containsKey(abs) || blobs.containsKey(abs);
+    }
+
+    public synchronized boolean isBlob(String abs) {
+        return blobs.containsKey(abs);
     }
 
     public synchronized String read(String abs) {
@@ -251,6 +294,39 @@ public final class DcosFs {
             notifyChanged();
         }
         return true;
+    }
+
+    /** Stores a binary file; the bytes live in a side directory and NBT only keeps the metadata. */
+    public synchronized boolean writeBlob(String abs, byte[] data) {
+        String parent = parent(abs);
+        if (parent == null || !dirs.contains(parent)) return false;
+        if (dirs.contains(abs)) return false;
+        try {
+            Path dir = blobDir();
+            Files.createDirectories(dir);
+            BlobEntry old = blobs.get(abs);
+            if (old != null) {
+                try { Files.deleteIfExists(dir.resolve(old.fileName)); } catch (IOException ignored) {}
+            }
+            String fileName = UUID.randomUUID() + ".bin";
+            Files.write(dir.resolve(fileName), data == null ? new byte[0] : data);
+            blobs.put(abs, new BlobEntry(fileName, data == null ? 0 : data.length));
+            modes.putIfAbsent(abs, "-rw-r--r--");
+            notifyChanged();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public synchronized byte[] readBlob(String abs) {
+        BlobEntry e = blobs.get(abs);
+        if (e == null) return null;
+        try {
+            return Files.readAllBytes(blobDir().resolve(e.fileName));
+        } catch (IOException ex) {
+            return null;
+        }
     }
 
     public synchronized boolean mkdir(String abs, boolean parents) {
@@ -296,6 +372,13 @@ public final class DcosFs {
             notifyChanged();
             return true;
         }
+        BlobEntry blob = blobs.remove(abs);
+        if (blob != null) {
+            modes.remove(abs);
+            try { Files.deleteIfExists(blobDir().resolve(blob.fileName)); } catch (IOException ignored) {}
+            notifyChanged();
+            return true;
+        }
         if (!dirs.contains(abs)) return false;
         if (!list(abs).isEmpty() && !recursive) return false;
         List<String> children = list(abs);
@@ -309,6 +392,13 @@ public final class DcosFs {
     }
 
     public synchronized boolean copy(String src, String dst, boolean recursive) {
+        if (blobs.containsKey(src)) {
+            if (dirs.contains(dst)) dst = childPath(dst, baseName(src));
+            if (exists(dst)) return false;
+            byte[] data = readBlob(src);
+            if (data == null) return false;
+            return writeBlob(dst, data);
+        }
         if (files.containsKey(src)) {
             if (dirs.contains(dst)) dst = childPath(dst, baseName(src));
             if (dirs.contains(dst)) return false;
@@ -356,6 +446,14 @@ public final class DcosFs {
             notifyChanged();
             return true;
         }
+        BlobEntry blob = blobs.remove(src);
+        if (blob != null) {
+            String mode = modes.remove(src);
+            blobs.put(dst, blob);
+            modes.put(dst, mode == null ? "-rw-r--r--" : mode);
+            notifyChanged();
+            return true;
+        }
         List<String> descendants = new ArrayList<>();
         collect(src, descendants);
         for (String d : descendants) {
@@ -393,6 +491,11 @@ public final class DcosFs {
             String rest = f.substring(prefix.length());
             if (!rest.isEmpty() && !rest.contains("/")) out.add(rest);
         }
+        for (String b : blobs.keySet()) {
+            if (!b.startsWith(prefix)) continue;
+            String rest = b.substring(prefix.length());
+            if (!rest.isEmpty() && !rest.contains("/")) out.add(rest);
+        }
         Collections.sort(out);
         return out;
     }
@@ -414,6 +517,8 @@ public final class DcosFs {
 
     public synchronized long size(String abs) {
         if (files.containsKey(abs)) return files.get(abs).getBytes(StandardCharsets.UTF_8).length;
+        BlobEntry blob = blobs.get(abs);
+        if (blob != null) return blob.size;
         if (!dirs.contains(abs)) return 0;
         long total = 0;
         for (String child : list(abs)) {

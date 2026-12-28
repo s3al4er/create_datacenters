@@ -499,6 +499,13 @@ public final class DcosServerSessions {
                 handleSshPassword(user, host, port, raw);
                 return;
             }
+            if (loggedIn && shell.inChat()) {
+                String chatPrompt = shell.prompt();
+                appendText(chatPrompt + raw + "\n");
+                session.markDirty();
+                shell.feedChat(raw);
+                return;
+            }
             String promptBefore = prompt();
             appendText(promptBefore + raw + "\n");
             if (!loggedIn) {

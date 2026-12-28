@@ -50,6 +50,12 @@ Current version: **0.1.5**.
   `sleep`), real `curl` via Java `HttpClient`, `ping`/`nslookup`, and SSH with password
   authentication. `/proc/cpuinfo`, `/proc/meminfo`, `/proc/uptime`, `free`, `top`, `lspci`, `dmesg`
   and `df` are generated from the actually installed hardware components.
+- **dcllm (LLM runtime)** — `dcllm run <owner/model>` downloads a Hugging Face model into the
+  device's DCOS filesystem (`/root/.cache/dcllm/<owner>/<model>`, active weights only), validates its
+  parameter count against `[llm] maxModelSizeB` in the server config (default `1.0` = 1B), and runs
+  real local GPT/petuh-mythos inference (byte-level BPE tokenizer, KV-cached attention, temperature
+  and top-p sampling) in an interactive chat: `/clear` resets the context, `/exit` closes the chat.
+  `dcllm list` lists cached models and `dcllm clean` removes them, e.g. `dcllm run RaspizdAI/petuh-mythos`.
 - **Built-in interpreters** — `python3`/`python` (a self-contained Python 3.12-compatible lexer,
   parser and runtime: classes/inheritance, decorators, generators, exceptions, comprehensions,
   f-strings, slices, `*args/**kwargs`, properties, static/class methods; modules `sys`, `os`,

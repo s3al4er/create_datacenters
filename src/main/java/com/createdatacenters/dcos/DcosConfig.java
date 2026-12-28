@@ -18,6 +18,7 @@ public final class DcosConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.IntValue MAX_TOTAL_RAM_MB;
     public static final ModConfigSpec.IntValue MAX_TOTAL_CORES;
+    public static final ModConfigSpec.DoubleValue MAX_MODEL_SIZE_B;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -28,6 +29,11 @@ public final class DcosConfig {
         MAX_TOTAL_CORES = b
                 .comment("Total real CPU core budget for all powered-on servers. Default 2 cores.")
                 .defineInRange("maxTotalCores", 2, 0, 100000);
+        b.pop();
+        b.comment("DCOS LLM runtimes (dcllm): model downloads and inference limits.").push("llm");
+        MAX_MODEL_SIZE_B = b
+                .comment("Maximum allowed model size in billions of parameters (default 1B). 0 disables the limit.")
+                .defineInRange("maxModelSizeB", 1.0, 0.0, 100000.0);
         b.pop();
         SPEC = b.build();
     }
@@ -45,6 +51,15 @@ public final class DcosConfig {
             return MAX_TOTAL_CORES.get();
         } catch (Throwable t) {
             return 2;
+        }
+    }
+
+    /** Maximum allowed model size in billions of parameters (0 = unlimited). Default 1B. */
+    public static double maxModelSizeB() {
+        try {
+            return MAX_MODEL_SIZE_B.get();
+        } catch (Throwable t) {
+            return 1.0;
         }
     }
 }

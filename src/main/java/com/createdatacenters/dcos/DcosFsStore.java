@@ -85,6 +85,7 @@ public final class DcosFsStore {
             fs = DcosFs.create();
         }
         final DcosFs result = fs;
+        result.setBlobRoot(dir.resolve("blobs").resolve(sanitize(key)));
         result.setChangeListener(() -> save(server, key, result));
         if (!Files.isRegularFile(file)) {
             save(server, key, result);
