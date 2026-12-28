@@ -125,6 +125,10 @@ public final class DcosShell {
         default Object resourceTarget() {
             return null;
         }
+
+        /** Called when the shell prompt visibility changes (busy/finished); marks the screen dirty. */
+        default void refresh() {
+        }
     }
 
     public static final List<String> APPLETS = List.of(
@@ -157,10 +161,13 @@ public final class DcosShell {
     private volatile boolean disposed = false;
     private volatile ChatSession activeChat;
     private volatile Thread chatWorker;
+    private volatile boolean asyncActive = false;
+    private volatile long asyncToken = 0;
 
     private static final class ChatSession {
         final String repo;
         final BlockingQueue<String> queue = new LinkedBlockingQueue<>();
+        volatile boolean waitingInput = false;
         ChatSession(String repo) { this.repo = repo; }
         String prompt() { return "you> "; }
     }
@@ -171,7 +178,52 @@ public final class DcosShell {
 
     public void feedChat(String line) {
         ChatSession chat = activeChat;
-        if (chat != null) chat.queue.offer(line == null ? "" : line);
+        if (chat != null) {
+            chat.waitingInput = false;
+            chat.queue.offer(line == null ? "" : line);
+        }
+    }
+
+    private long beginAsync() {
+        asyncToken++;
+        asyncActive = true;
+        host.refresh();
+        return asyncToken;
+    }
+
+    private boolean asyncCurrent(long token) {
+        return !disposed && asyncActive && asyncToken == token;
+    }
+
+    private void finishAsync(long token) {
+        if (asyncToken == token) {
+            asyncActive = false;
+            host.refresh();
+        }
+    }
+
+    private void printAsync(long token, String text) {
+        host.runLater(() -> {
+            if (asyncCurrent(token)) host.print(text);
+        });
+    }
+
+    private void finishAsyncLater(long token) {
+        host.runLater(() -> {
+            if (asyncToken == token) {
+                asyncActive = false;
+                host.refresh();
+            }
+        });
+    }
+
+    private void chatReady(ChatSession session) {
+        host.runLater(() -> {
+            if (!disposed && activeChat == session) {
+                session.waitingInput = true;
+                host.refresh();
+            }
+        });
     }
     private boolean busy = false;
     private DcosProcessManager.Proc foregroundProc;
@@ -209,8 +261,9 @@ public final class DcosShell {
 
     public String prompt() {
         ChatSession chat = activeChat;
-        if (chat != null) return chat.prompt();
+        if (chat != null) return chat.waitingInput ? chat.prompt() : "";
         if (activeRepl != null) return replBusy ? "" : activeRepl.prompt();
+        if (busy || asyncActive) return "";
         return "root@" + env.getOrDefault("HOSTNAME", "dcos") + ":" + (cwd.equals("/root") ? "~" : cwd) + "# ";
     }
 
@@ -266,7 +319,7 @@ public final class DcosShell {
         }
         String trimmed = line.trim();
         if (trimmed.isEmpty()) return;
-        if (busy) {
+        if (busy || asyncActive) {
             host.print("sh: a process is already running (Ctrl+C to interrupt)");
             return;
         }
@@ -317,7 +370,7 @@ public final class DcosShell {
     }
 
     public boolean isBusy() {
-        return busy || activeChat != null;
+        return busy || asyncActive || activeChat != null;
     }
 
     public boolean inRepl() {
@@ -332,6 +385,12 @@ public final class DcosShell {
         if (activeChat != null) {
             Thread t = chatWorker;
             if (t != null) t.interrupt();
+            return;
+        }
+        if (asyncActive) {
+            asyncToken++;
+            asyncActive = false;
+            host.refresh();
             return;
         }
         if (activeRepl != null) {
@@ -355,6 +414,8 @@ public final class DcosShell {
     public void dispose() {
         disposed = true;
         busy = false;
+        asyncToken++;
+        asyncActive = false;
         Thread cw = chatWorker;
         if (cw != null) cw.interrupt();
         activeChat = null;
@@ -2207,6 +2268,7 @@ public final class DcosShell {
         final String query = name;
         NetConfig cfg = host.netConfig();
         final String dns = cfg != null ? cfg.gateway() : "192.168.1.1";
+        final long token = beginAsync();
         CompletableFuture.runAsync(() -> {
             String out;
             try {
@@ -2219,7 +2281,14 @@ public final class DcosShell {
                 out = "** server can't find " + query + ": NXDOMAIN";
             }
             final String result = out;
-            host.runLater(() -> host.print(result));
+            host.runLater(() -> {
+                if (!asyncCurrent(token)) return;
+                try {
+                    host.print(result);
+                } finally {
+                    finishAsync(token);
+                }
+            });
         });
     }
 
@@ -2272,6 +2341,7 @@ public final class DcosShell {
         final String displayIp = sim.ip();
         final int ttl = sim.ttl();
         final List<Double> rtts = sim.rtts();
+        final long token = beginAsync();
         host.print("PING " + query + " (" + displayIp + "): 56 data bytes");
         CompletableFuture.runAsync(() -> {
             long nextSend = System.nanoTime();
@@ -2288,29 +2358,37 @@ public final class DcosShell {
                     max = Math.max(max, rtt);
                     sum += rtt;
                     final double shown = rtt;
-                    host.runLater(() -> host.print(String.format(Locale.ROOT,
-                            "64 bytes from %s: icmp_seq=%d ttl=%d time=%.2f ms", displayIp, seq, ttl, shown)));
+                    printAsync(token, String.format(Locale.ROOT,
+                            "64 bytes from %s: icmp_seq=%d ttl=%d time=%.2f ms", displayIp, seq, ttl, shown));
                 } else {
-                    host.runLater(() -> host.print(sourceIp + ": icmp_seq=" + seq + " Destination Host Unreachable"));
+                    printAsync(token, sourceIp + ": icmp_seq=" + seq + " Destination Host Unreachable");
                 }
                 nextSend += 1_000_000_000L;
             }
-            printPingSummary(query, rtts.size(), received, min, max, sum);
+            printPingSummary(token, query, rtts.size(), received, min, max, sum);
         });
     }
 
     private void emitRealPing(String query, int packets) {
+        final long token = beginAsync();
         CompletableFuture.runAsync(() -> {
             String ip;
             try {
                 InetAddress address = InetAddress.getByName(query);
                 ip = address.getHostAddress();
             } catch (Exception e) {
-                host.runLater(() -> host.print("ping: " + query + ": Name or service not known"));
+                host.runLater(() -> {
+                    if (!asyncCurrent(token)) return;
+                    try {
+                        host.print("ping: " + query + ": Name or service not known");
+                    } finally {
+                        finishAsync(token);
+                    }
+                });
                 return;
             }
             final String displayIp = ip;
-            host.runLater(() -> host.print("PING " + query + " (" + displayIp + "): 56 data bytes"));
+            printAsync(token, "PING " + query + " (" + displayIp + "): 56 data bytes");
             long nextSend = System.nanoTime();
             int received = 0;
             double min = Double.POSITIVE_INFINITY, max = 0.0, sum = 0.0;
@@ -2324,26 +2402,31 @@ public final class DcosShell {
                     sum += rtt;
                     final int seq = i;
                     final double shown = rtt;
-                    host.runLater(() -> host.print(String.format(Locale.ROOT,
-                            "64 bytes from %s: icmp_seq=%d ttl=54 time=%.2f ms", displayIp, seq, shown)));
+                    printAsync(token, String.format(Locale.ROOT,
+                            "64 bytes from %s: icmp_seq=%d ttl=54 time=%.2f ms", displayIp, seq, shown));
                 }
                 nextSend += 1_000_000_000L;
             }
-            printPingSummary(query, packets, received, min, max, sum);
+            printPingSummary(token, query, packets, received, min, max, sum);
         });
     }
 
-    private void printPingSummary(String query, int transmitted, int received, double min, double max, double sum) {
+    private void printPingSummary(long token, String query, int transmitted, int received, double min, double max, double sum) {
         final int recv = received;
         final double minF = min, maxF = max, sumF = sum;
         host.runLater(() -> {
-            host.print("");
-            host.print("--- " + query + " ping statistics ---");
-            int loss = transmitted <= 0 ? 100 : (int) Math.round((transmitted - recv) * 100.0 / transmitted);
-            host.print(transmitted + " packets transmitted, " + recv + " packets received, " + loss + "% packet loss");
-            if (recv > 0) {
-                host.print(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/%.2f ms",
-                        minF, sumF / recv, maxF, Math.max(0.01, (maxF - minF) / 4.0)));
+            if (!asyncCurrent(token)) return;
+            try {
+                host.print("");
+                host.print("--- " + query + " ping statistics ---");
+                int loss = transmitted <= 0 ? 100 : (int) Math.round((transmitted - recv) * 100.0 / transmitted);
+                host.print(transmitted + " packets transmitted, " + recv + " packets received, " + loss + "% packet loss");
+                if (recv > 0) {
+                    host.print(String.format(Locale.ROOT, "rtt min/avg/max/mdev = %.2f/%.2f/%.2f/%.2f ms",
+                            minF, sumF / recv, maxF, Math.max(0.01, (maxF - minF) / 4.0)));
+                }
+            } finally {
+                finishAsync(token);
             }
         });
     }
@@ -2679,6 +2762,7 @@ public final class DcosShell {
                 out.accept("dcllm: ready (" + repo + ", context " + engine.maxContext() + " tokens)");
                 out.accept("dcllm: type /clear to clear context, /exit to close chat");
                 while (!disposed && activeChat == session) {
+                    chatReady(session);
                     String line;
                     try {
                         line = session.queue.take();
@@ -2723,8 +2807,12 @@ public final class DcosShell {
                 if (!disposed) out.accept("dcllm: error: " + t);
             } finally {
                 procs.retire(p);
-                if (activeChat == session) activeChat = null;
-                if (chatWorker == Thread.currentThread()) chatWorker = null;
+                final Thread workerThread = Thread.currentThread();
+                host.runLater(() -> {
+                    if (activeChat == session) activeChat = null;
+                    if (chatWorker == workerThread) chatWorker = null;
+                    host.refresh();
+                });
             }
         });
     }
@@ -2802,6 +2890,7 @@ public final class DcosShell {
         final int fTimeout = timeout;
         final String fOutFile = outFile;
         final String outPath = outFile != null && !outFile.equals("-") ? normalize(outFile) : null;
+        final long token = beginAsync();
         CompletableFuture.runAsync(() -> {
             String result;
             try {
@@ -2856,8 +2945,13 @@ public final class DcosShell {
                     final String saved = bodyText;
                     final int savedBytes = total;
                     host.runLater(() -> {
-                        if (DcosFs.get().write(outPath, saved)) host.print("saved " + savedBytes + " bytes to " + fOutFile);
-                        else host.print("curl: can't write file " + fOutFile);
+                        if (!asyncCurrent(token)) return;
+                        try {
+                            if (DcosFs.get().write(outPath, saved)) host.print("saved " + savedBytes + " bytes to " + fOutFile);
+                            else host.print("curl: can't write file " + fOutFile);
+                        } finally {
+                            finishAsync(token);
+                        }
                     });
                     return;
                 }
@@ -2873,7 +2967,14 @@ public final class DcosShell {
                 result = "curl: (" + e.getClass().getSimpleName() + ") " + msg;
             }
             String finalResult = result;
-            host.runLater(() -> host.print(finalResult));
+            host.runLater(() -> {
+                if (!asyncCurrent(token)) return;
+                try {
+                    host.print(finalResult);
+                } finally {
+                    finishAsync(token);
+                }
+            });
         });
     }
 
@@ -3524,6 +3625,7 @@ public final class DcosShell {
         if (foregroundProc == p) {
             foregroundProc = null;
             busy = false;
+            host.refresh();
         }
         if (background && !disposed) {
             if (p.killed) host.print("[" + jobId + "]+ Terminated  " + cmd);
@@ -3589,6 +3691,7 @@ public final class DcosShell {
         if (p == foregroundProc) {
             foregroundProc = null;
             busy = false;
+            host.refresh();
         }
         procs.kill(p);
     }

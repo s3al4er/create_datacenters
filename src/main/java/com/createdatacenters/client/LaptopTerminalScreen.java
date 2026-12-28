@@ -192,7 +192,9 @@ public class LaptopTerminalScreen extends Screen {
         List<String> wrappedPrompt = new ArrayList<>();
         boolean cursorOn = (Util.getMillis() / 500L) % 2L == 0L;
         String shownInput = passwordMask ? "*".repeat(input.length()) : input.toString();
-        wrap(promptText + shownInput + (cursorOn ? "_" : " "), lineWidth, wrappedPrompt);
+        if ((promptText != null && !promptText.isEmpty()) || shownInput.length() > 0) {
+            wrap(promptText + shownInput + (cursorOn ? "_" : " "), lineWidth, wrappedPrompt);
+        }
 
         List<String> all = new ArrayList<>(wrappedHistory.size() + wrappedPrompt.size());
         all.addAll(wrappedHistory);

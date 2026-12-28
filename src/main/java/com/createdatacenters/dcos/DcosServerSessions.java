@@ -391,6 +391,7 @@ public final class DcosServerSessions {
                 @Override public Object processOwner() { return Screen.this; }
                 @Override public DcosFs filesystem() { return fs; }
                 @Override public Object resourceTarget() { return Screen.this.resourceTarget; }
+                @Override public void refresh() { session.markDirty(); }
             });
             if (serverScreen) shell.setHostname(this.hardware.hostname());
         }
