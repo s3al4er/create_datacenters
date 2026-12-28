@@ -41,7 +41,19 @@ public final class PcLayout {
     public static final float KEYBOARD_Z1_PX = 12.0f;
     public static final float KEYBOARD_HEIGHT_PX = 1.2f;
 
-    /** Centre of component {@code index} of the given part inside the tower, in model pixels. */
+    /** Number of PCIe x16 slots on the motherboard. */
+    public static final int PCIE_SLOTS = 3;
+
+    /** Y centre of PCIe slot 0..2 in model pixels (shared by RTX 4090 and H100 shroud). */
+    public static float pcieSlotY(int slotIndex) {
+        int clamped = Math.max(0, Math.min(PCIE_SLOTS - 1, slotIndex));
+        return 3.35f + 0.8f * clamped;
+    }
+
+    /**
+     * Centre of component {@code index} of the given part inside the tower, in model pixels.
+     * For GPU/H100 the caller passes the combined PCIe slot index (0..2).
+     */
     public static float[] anchor(PcPart part, int index) {
         return switch (part) {
             case MOTHERBOARD -> new float[]{4.775f, 6.55f, 8.0f};
@@ -49,7 +61,7 @@ public final class PcLayout {
             case COOLER -> new float[]{5.86f, 8.6f, 7.4f};
             case PSU -> new float[]{8.05f, 1.6f, 5.2f};
             case RAM -> new float[]{5.2f, 9.0f, 9.15f + 0.4f * index};
-            case GPU -> new float[]{6.2f, 4.2f, 7.425f};
+            case GPU, H100 -> new float[]{6.2f, pcieSlotY(index), 7.425f};
             case SSD -> new float[]{4.85f, 1.75f + 0.8f * index, 10.5f};
         };
     }

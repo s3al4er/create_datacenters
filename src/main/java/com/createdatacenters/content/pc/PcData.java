@@ -17,6 +17,8 @@ import java.util.Map;
  */
 public final class PcData {
     public static final String ITEM_TAG = "PcData";
+    /** Number of PCIe x16 slots on the ASUS ROG STRIX Z790-E motherboard. */
+    public static final int PCIE_SLOTS = 3;
 
     private final EnumMap<PcPart, Integer> counts = new EnumMap<>(PcPart.class);
     private boolean on = false;
@@ -35,7 +37,12 @@ public final class PcData {
         return get(part) > 0;
     }
 
+    public int pcieCards() {
+        return get(PcPart.GPU) + get(PcPart.H100);
+    }
+
     public boolean isFull(PcPart part) {
+        if (part.usesPcieSlot()) return pcieCards() >= PCIE_SLOTS;
         return get(part) >= part.maxCount;
     }
 

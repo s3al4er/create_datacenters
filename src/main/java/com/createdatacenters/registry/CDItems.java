@@ -145,6 +145,7 @@ public final class CDItems {
     public static final DeferredItem<PcPartItem> PC_COOLER = pcPart(PcPart.COOLER);
     public static final DeferredItem<PcPartItem> PC_RAM = pcPart(PcPart.RAM);
     public static final DeferredItem<PcPartItem> PC_GPU = pcPart(PcPart.GPU);
+    public static final DeferredItem<PcPartItem> PC_H100 = pcPart(PcPart.H100);
     public static final DeferredItem<PcPartItem> PC_PSU = pcPart(PcPart.PSU);
     public static final DeferredItem<PcPartItem> PC_SSD = pcPart(PcPart.SSD);
 

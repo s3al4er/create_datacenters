@@ -227,5 +227,9 @@
   "message.create_datacenters.hdmi_port_busy": "That HDMI port is already in use",
   "message.create_datacenters.hdmi_too_far": "HDMI cable is too long (max 64 blocks per segment)",
   "message.create_datacenters.hdmi_cleared": "HDMI cable unplugged",
-  "message.create_datacenters.hdmi_no_port": "Aim at an HDMI port (back of the PC or the monitor)"
+  "message.create_datacenters.hdmi_no_port": "Aim at an HDMI port (back of the PC or the monitor)",
+  "tooltip.create_datacenters.pc_pcie_slots": "Shares %s PCIe x16 slots with other GPUs",
+  "item.create_datacenters.pc_h100": "NVIDIA H100 NVL 94GB (Custom Air Shroud)",
+  "pcpart.create_datacenters.pc_h100": "NVIDIA H100 NVL 94GB (Custom Air Shroud)",
+  "message.create_datacenters.pc_no_display_gpu": "No display GPU installed - install an RTX 4090 (H100 has no video output)"
 }

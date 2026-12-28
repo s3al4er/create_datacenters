@@ -22,7 +22,9 @@ Current version: **0.1.5**.
 - **Desktop PC** — a **Fractal Design North ATX** tower that accepts its own PC components (separate
   from server parts): **ASUS ROG STRIX Z790-E GAMING WIFI** motherboard, **Intel Core i9-14900K**
   CPU, **Noctua NH-D15 chromax.black** cooler, up to 4 × **Corsair Vengeance DDR5-6000 32GB**
-  modules, **NVIDIA GeForce RTX 4090 Founders Edition**, **Corsair RM1000x SHIFT 1000W** PSU and
+  modules, up to 3 PCIe x16 GPUs total — **NVIDIA GeForce RTX 4090 Founders Edition** and
+  **NVIDIA H100 NVL 94GB with a custom air-cooling shroud** (crafted from the server H100; it has no
+  video outputs, so an RTX 4090 is still needed for display output), **Corsair RM1000x SHIFT 1000W** PSU and
   up to 2 × **Samsung 990 PRO 2TB** NVMe SSDs. On an assembled PC, RMB the front toggles power,
   RMB a side face opens the side panel and Shift+RMB picks it up. Connect an **ASUS ROG Swift
   PG27AQDM OLED** monitor with an **HDMI 2.1 cable** (64 blocks per segment, cable holders work,

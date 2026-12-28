@@ -21,9 +21,15 @@ public record HardwareProfile(String hostname, String cpuModel, int cpuSockets, 
 
     public static HardwareProfile pc(PcData data) {
         int ramModules = data.get(PcPart.RAM);
+        int desktopGpus = data.get(PcPart.GPU);
+        int h100s = data.get(PcPart.H100);
+        String gpuModel;
+        if (desktopGpus > 0 && h100s > 0) gpuModel = "NVIDIA GeForce RTX 4090 + NVIDIA H100 NVL 94GB";
+        else if (h100s > 0) gpuModel = "NVIDIA H100 NVL 94GB";
+        else gpuModel = "NVIDIA GeForce RTX 4090";
         return new HardwareProfile("pc", "Intel Core i9-14900K", 1, 24, 3200.0,
                 (long) ramModules * 32L * 1024L * 1024L,
-                data.get(PcPart.GPU), "NVIDIA GeForce RTX 4090",
+                desktopGpus + h100s, gpuModel,
                 data.get(PcPart.SSD), data.get(PcPart.PSU),
                 data.has(PcPart.MOTHERBOARD), data.has(PcPart.COOLER), false);
     }

@@ -19,8 +19,10 @@ public enum PcPart {
     COOLER(1, 1, CPU),
     /** Corsair Vengeance DDR5-6000 32GB modules (4 DIMM slots). */
     RAM(4, 1, MOTHERBOARD),
-    /** NVIDIA GeForce RTX 4090 Founders Edition (1 PCIe x16 slot, optional for boot). */
-    GPU(1, 0, MOTHERBOARD),
+    /** NVIDIA GeForce RTX 4090 Founders Edition (PCIe x16; 3 PCIe slots shared with H100). */
+    GPU(3, 0, MOTHERBOARD),
+    /** NVIDIA H100 NVL 94GB with a custom air-cooling shroud for desktop cases (no video outputs). */
+    H100(3, 0, MOTHERBOARD),
     PSU(1, 1, null),
     /** Samsung 990 PRO 2TB NVMe M.2 drives. */
     SSD(2, 0, MOTHERBOARD);
@@ -38,6 +40,10 @@ public enum PcPart {
 
     public String key() {
         return "pc_" + name().toLowerCase(Locale.ROOT);
+    }
+
+    public boolean usesPcieSlot() {
+        return this == GPU || this == H100;
     }
 
     public Component displayName() {

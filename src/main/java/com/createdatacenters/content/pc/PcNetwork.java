@@ -83,7 +83,7 @@ public final class PcNetwork {
             PcBlockEntity be = PcBlock.getBlockEntity(level, pcPos);
             on = pcState.getBlock() instanceof PcBlock
                     && pcState.getValue(PcBlock.CLOSED)
-                    && be != null && be.getData().isOn();
+                    && be != null && be.getData().isOn() && be.getData().has(PcPart.GPU);
         }
         if (state.getValue(MonitorBlock.ON) != on) {
             level.setBlock(monitorPos, state.setValue(MonitorBlock.ON, on), Block.UPDATE_ALL);
@@ -127,6 +127,7 @@ public final class PcNetwork {
         if (monitor == null || !(level.getBlockState(monitor).getBlock() instanceof MonitorBlock)) {
             return "message.create_datacenters.pc_no_monitor";
         }
+        if (!be.getData().has(PcPart.GPU)) return "message.create_datacenters.pc_no_display_gpu";
         if (!hasKeyboardNear(level, monitor)) return "message.create_datacenters.pc_no_keyboard";
         return null;
     }

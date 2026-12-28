@@ -39,6 +39,9 @@ public class PcPartItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.create_datacenters.part", part.coloredName()).withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.create_datacenters.pc_part_slots", part.maxCount).withStyle(ChatFormatting.DARK_GRAY));
+        if (part.usesPcieSlot()) {
+            tooltip.add(Component.translatable("tooltip.create_datacenters.pc_pcie_slots", PcData.PCIE_SLOTS).withStyle(ChatFormatting.DARK_GRAY));
+        }
         if (part.requires != null) {
             tooltip.add(Component.translatable("tooltip.create_datacenters.part_requires", part.requires.coloredName()).withStyle(ChatFormatting.DARK_GRAY));
         }

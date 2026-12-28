@@ -56,7 +56,8 @@ public class PcBlockRenderer implements BlockEntityRenderer<PcBlockEntity> {
             BakedModel model = itemModels.getItemModel(CDItems.itemFor(part));
             if (model == null) model = itemModels.getModelManager().getMissingModel();
             for (int i = 0; i < count; i++) {
-                float[] anchor = PcLayout.anchor(part, i);
+                int slotIndex = part == PcPart.H100 ? data.get(PcPart.GPU) + i : i;
+                float[] anchor = PcLayout.anchor(part, slotIndex);
                 pose.pushPose();
                 pose.translate(
                         RackLayout.px(anchor[0]) - 0.5,

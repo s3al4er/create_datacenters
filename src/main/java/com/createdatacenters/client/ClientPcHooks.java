@@ -7,6 +7,7 @@ import com.createdatacenters.content.pc.MonitorBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.pc.PcBlockEntity;
 import com.createdatacenters.content.pc.PcNetwork;
+import com.createdatacenters.content.pc.PcPart;
 import com.createdatacenters.content.pc.PcNetwork.HdmiLink;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -68,7 +69,7 @@ public final class ClientPcHooks {
         BlockState state = level.getBlockState(pcPos);
         if (!(state.getBlock() instanceof PcBlock) || !state.getValue(PcBlock.CLOSED)) return false;
         PcBlockEntity be = PcBlock.getBlockEntity(level, pcPos);
-        if (be == null || !be.getData().isOn()) return false;
+        if (be == null || !be.getData().isOn() || !be.getData().has(PcPart.GPU)) return false;
         BlockPos monitor = null;
         for (HdmiLink link : hdmiLinks()) {
             if (link.pcPos().equals(pcPos)) {
