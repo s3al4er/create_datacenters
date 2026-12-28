@@ -121,6 +121,11 @@ public final class DcosLlm {
 
     /** Downloads the model into the DCOS filesystem if needed and validates its size and layout. */
     public static void ensureModel(DcosFs fs, String repo, double maxSizeB, Consumer<String> log) throws LlmException, InterruptedException {
+        ensureModel(fs, repo, maxSizeB, -1, log);
+    }
+
+    /** Same as {@link #ensureModel(DcosFs, String, double, Consumer)}, throttling downloads to limitMbps (>0). */
+    public static void ensureModel(DcosFs fs, String repo, double maxSizeB, int limitMbps, Consumer<String> log) throws LlmException, InterruptedException {
         validateRepo(repo);
         String dir = modelDir(repo);
         String metaPath = dir + "/dcllm_meta.json";
@@ -276,6 +281,10 @@ public final class DcosLlm {
                 out.write(chunk, 0, chunk.length);
                 done += chunk.length;
                 log.accept("downloaded " + humanBytes(done) + " / " + humanBytes(dataSize));
+                if (limitMbps > 0 && chunk.length > 0) {
+                    long sleepMs = chunk.length * 8L * 1000L / (limitMbps * 1_000_000L);
+                    if (sleepMs > 0) Thread.sleep(sleepMs);
+                }
             }
         }
         if (done != dataSize) throw new LlmException("downloaded weight size mismatch");

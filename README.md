@@ -41,7 +41,7 @@ Current version: **0.1.5**.
   screen where named VLANs are created and ports 1–8 are assigned (e.g. `devices1: 2,5`,
   `things0: 6,7`). Unassigned ports stay in the default group; traffic passes only between ports in
   the same VLAN and different VLANs are isolated unless cabled separately to the router. OLT fiber
-  ports have per-port speed limits in Mbps (`-1` unlimited, `0` disabled, positive value = cap;
+  ports have per-port speed limits in Mbps (`-1` unlimited, `0` disabled, positive value = cap, also throttles dcllm model downloads;
   disabled ports drop their link). Added the **APC NetShelter SX 42U** rack without a built-in switch.
 - **Simplified BGP** — fiber between Core Routers establishes an eBGP session; routers advertise
   their registered prefixes with AS-path loop prevention and transit support. Core routers can

@@ -121,6 +121,11 @@ public final class DcosShell {
             return DcosFs.get();
         }
 
+        /** Effective OLT port speed limit for this device's WAN path: -1 unlimited, 0 offline, or Mbps. */
+        default int simulatedWanLimitMbps() {
+            return -1;
+        }
+
         /** Device resource target for hidden script consumption accounting. */
         default Object resourceTarget() {
             return null;
@@ -2755,7 +2760,7 @@ public final class DcosShell {
             };
             try {
                 out.accept("dcllm: preparing " + repo + " ...");
-                DcosLlm.ensureModel(fs, repo, DcosConfig.maxModelSizeB(), out);
+                DcosLlm.ensureModel(fs, repo, DcosConfig.maxModelSizeB(), host.simulatedWanLimitMbps(), out);
                 out.accept("dcllm: loading model into memory ...");
                 DcosLlm.ChatEngine engine = DcosLlm.loadChat(fs, repo);
                 if (disposed) return;

@@ -392,6 +392,25 @@ public final class DcosServerSessions {
                 @Override public DcosFs filesystem() { return fs; }
                 @Override public Object resourceTarget() { return Screen.this.resourceTarget; }
                 @Override public void refresh() { session.markDirty(); }
+                @Override public int simulatedWanLimitMbps() {
+                    try {
+                        NetworkData net = NetworkData.get(session.level);
+                        NetworkEndpoint ep = serverScreen && serverPos != null
+                                ? new NetworkEndpoint(NetworkEndpoint.Kind.SERVER, serverPos, serverSlot)
+                                : session.endpoint();
+                        int best = -1;
+                        for (BlockPos routerPos : NetworkEngine.routersForEndpoint(session.level, net, ep)) {
+                            BlockPos ontPos = NetworkEngine.routerOnt(net, routerPos);
+                            if (ontPos == null) continue;
+                            int limit = NetworkEngine.ontSpeedLimitMbps(session.level, net, ontPos);
+                            if (limit == 0) return 0;
+                            if (limit > 0 && (best < 0 || limit < best)) best = limit;
+                        }
+                        return best;
+                    } catch (Throwable t) {
+                        return -1;
+                    }
+                }
             });
             if (serverScreen) shell.setHostname(this.hardware.hostname());
         }
