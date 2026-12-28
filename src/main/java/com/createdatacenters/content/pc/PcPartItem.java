@@ -46,5 +46,8 @@ public class PcPartItem extends Item {
             tooltip.add(Component.translatable("tooltip.create_datacenters.part_requires", part.requires.coloredName()).withStyle(ChatFormatting.DARK_GRAY));
         }
         tooltip.add(Component.translatable("tooltip.create_datacenters.pc_part_hint").withStyle(ChatFormatting.DARK_GRAY));
+        if (part == PcPart.GPU) {
+            tooltip.add(Component.translatable("tooltip.create_datacenters.desktop_gpu_server_hint").withStyle(ChatFormatting.DARK_GRAY));
+        }
     }
 }

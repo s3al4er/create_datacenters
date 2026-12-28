@@ -63,13 +63,19 @@ public class ServerBlockRenderer implements BlockEntityRenderer<ServerBlockEntit
             BakedModel model = itemModels.getItemModel(CDItems.itemFor(part));
             if (model == null) model = itemModels.getModelManager().getMissingModel();
             for (int i = 0; i < count; i++) {
-                float[] anchor = ServerLayout.anchor(part, i);
+                int slotIndex = part == ServerPart.DESKTOP_GPU ? data.get(ServerPart.GPU) + i : i;
+                float[] anchor = ServerLayout.anchor(part, slotIndex);
                 pose.pushPose();
                 // Item models are centred at (0.5, 0.5, 0.5): move their centre onto the anchor.
                 pose.translate(
                         RackLayout.px(anchor[0]) - 0.5,
                         RackLayout.px(anchor[1]) - 0.5,
                         RackLayout.px(anchor[2]) - 0.5);
+                if (part == ServerPart.DESKTOP_GPU) {
+                    // The desktop RTX 4090 model is authored horizontal for the PC tower; stand it upright
+                    // in the server PCIe slot like the H100 cards.
+                    pose.mulPose(Axis.ZP.rotationDegrees(90));
+                }
                 blockRenderer.getModelRenderer().renderModel(pose.last(), consumer, null, model, 1.0f, 1.0f, 1.0f, packedLight, packedOverlay);
                 pose.popPose();
             }

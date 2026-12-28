@@ -20,8 +20,8 @@ public final class ServerLayout {
             case PSU -> new float[]{3.675f + 2.7f * index, 1.85f, 3.2f};
             // 4 sticks on each side of the CPU cooler
             case RAM -> new float[]{index < 4 ? 2.8f + 0.3f * index : 6.4f + 0.3f * (index - 4), 1.375f, 8.3f};
-            // 8 accelerator cards standing in the PCIe x16 slots of the motherboard, left to right
-            case GPU -> new float[]{8.2f + 0.65f * index, 2.375f, 6.475f};
+            // 8 PCIe x16 cards (H100 NVL / desktop RTX 4090) standing in the slots, left to right
+            case GPU, DESKTOP_GPU -> new float[]{8.2f + 0.65f * index, 2.375f, 6.475f};
             // 2 drives mounted on the front panel
             case SSD -> new float[]{3.3f + 1.7f * index, 2.425f, 14.15f};
         };

@@ -25,6 +25,7 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.SERVER_CHASSIS.get());
                 output.accept(CDItems.SERVER.get());
                 for (ServerPart part : ServerPart.values()) {
+                    if (part == ServerPart.DESKTOP_GPU) continue; // already listed with the PC parts
                     output.accept(CDItems.itemFor(part));
                 }
                 output.accept(CDItems.PC_CASE.get());

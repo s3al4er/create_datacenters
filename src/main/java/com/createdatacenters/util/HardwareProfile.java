@@ -37,9 +37,15 @@ public record HardwareProfile(String hostname, String cpuModel, int cpuSockets, 
     public static HardwareProfile server(ServerData data) {
         int sockets = data.get(ServerPart.CPU);
         int ramModules = data.get(ServerPart.RAM);
+        int h100s = data.get(ServerPart.GPU);
+        int desktopGpus = data.get(ServerPart.DESKTOP_GPU);
+        String gpuModel;
+        if (h100s > 0 && desktopGpus > 0) gpuModel = "NVIDIA H100 NVL 94GB + NVIDIA GeForce RTX 4090";
+        else if (desktopGpus > 0) gpuModel = "NVIDIA GeForce RTX 4090";
+        else gpuModel = "NVIDIA H100 NVL 94GB";
         return new HardwareProfile("server", "AMD EPYC 9754 128-Core Processor", sockets, 128, 2250.0,
                 (long) ramModules * 64L * 1024L * 1024L,
-                data.get(ServerPart.GPU), "NVIDIA H100 NVL 94GB",
+                h100s + desktopGpus, gpuModel,
                 data.get(ServerPart.SSD), data.get(ServerPart.PSU),
                 data.has(ServerPart.MOTHERBOARD), data.has(ServerPart.COOLER), true);
     }

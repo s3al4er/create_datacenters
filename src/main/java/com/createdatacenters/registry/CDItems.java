@@ -135,6 +135,7 @@ public final class CDItems {
 
     /** Registry item for a server component. */
     public static Item itemFor(ServerPart part) {
+        if (part == ServerPart.DESKTOP_GPU) return PC_GPU.get();
         return PARTS.get(part).get();
     }
 

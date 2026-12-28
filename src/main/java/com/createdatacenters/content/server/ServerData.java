@@ -18,6 +18,8 @@ import java.util.UUID;
  */
 public final class ServerData {
     public static final String ITEM_TAG = "ServerData";
+    /** Number of PCIe x16 slots on the server motherboard. */
+    public static final int PCIE_SLOTS = 8;
 
     private final EnumMap<ServerPart, Integer> counts = new EnumMap<>(ServerPart.class);
     private boolean on = false;
@@ -47,7 +49,12 @@ public final class ServerData {
         return Math.max(0, part.maxCount - get(part));
     }
 
+    public int pcieCards() {
+        return get(ServerPart.GPU) + get(ServerPart.DESKTOP_GPU);
+    }
+
     public boolean isFull(ServerPart part) {
+        if (part.usesPcieSlot()) return pcieCards() >= PCIE_SLOTS;
         return get(part) >= part.maxCount;
     }
 

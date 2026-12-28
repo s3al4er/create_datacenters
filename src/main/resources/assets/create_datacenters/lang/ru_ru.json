@@ -231,5 +231,7 @@
   "tooltip.create_datacenters.pc_pcie_slots": "Делит %s слота PCIe x16 с другими видеокартами",
   "item.create_datacenters.pc_h100": "NVIDIA H100 NVL 94GB (Custom Air Shroud)",
   "pcpart.create_datacenters.pc_h100": "NVIDIA H100 NVL 94GB (Custom Air Shroud)",
-  "message.create_datacenters.pc_no_display_gpu": "Нет видеокарты для вывода изображения — установите RTX 4090 (у H100 нет видеовыхода)"
+  "message.create_datacenters.pc_no_display_gpu": "Нет видеокарты для вывода изображения — установите RTX 4090 (у H100 нет видеовыхода)",
+  "tooltip.create_datacenters.desktop_gpu_server_hint": "Также ставится в открытый корпус сервера (занимает 1 из 8 слотов PCIe x16)",
+  "part.create_datacenters.desktop_gpu": "NVIDIA GeForce RTX 4090 (десктопная)"
 }

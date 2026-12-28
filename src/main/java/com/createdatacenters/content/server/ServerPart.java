@@ -1,5 +1,7 @@
 package com.createdatacenters.content.server;
 
+import com.createdatacenters.content.pc.PcPart;
+import com.createdatacenters.content.pc.PcPartItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +27,8 @@ public enum ServerPart {
     RAM(8, 1, MOTHERBOARD),
     /** NVIDIA H100 NVL 94GB accelerator cards, plugged into the 8 PCIe x16 slots. Optional for boot. */
     GPU(8, 0, MOTHERBOARD),
+    /** Desktop NVIDIA GeForce RTX 4090 cards (the PC GPU item), sharing the same 8 PCIe x16 slots. */
+    DESKTOP_GPU(8, 0, MOTHERBOARD),
     /** Hot-swap power supplies: redundant configuration, one is enough to close the lid. */
     PSU(2, 1, null),
     SSD(2, 0, MOTHERBOARD);
@@ -47,6 +51,10 @@ public enum ServerPart {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    public boolean usesPcieSlot() {
+        return this == GPU || this == DESKTOP_GPU;
+    }
+
     public Component displayName() {
         return Component.translatable("part.create_datacenters." + key());
     }
@@ -57,6 +65,10 @@ public enum ServerPart {
 
     @Nullable
     public static ServerPart of(ItemStack stack) {
-        return stack.getItem() instanceof PartItem partItem ? partItem.part() : null;
+        if (stack.getItem() instanceof PartItem partItem) return partItem.part();
+        if (stack.getItem() instanceof PcPartItem pcPartItem && pcPartItem.part() == PcPart.GPU) {
+            return DESKTOP_GPU;
+        }
+        return null;
     }
 }

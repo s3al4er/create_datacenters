@@ -151,6 +151,8 @@ public final class NetworkGui {
         lines.add("  RAM: " + ram + " x 64GB = " + (ram * 64) + " GB");
         int gpu = data.get(com.createdatacenters.content.server.ServerPart.GPU);
         lines.add("  GPU: " + gpu + " x H100 NVL 94GB = " + (gpu * 94) + " GB");
+        int desktopGpu = data.get(com.createdatacenters.content.server.ServerPart.DESKTOP_GPU);
+        lines.add("  Desktop GPU: " + desktopGpu + " x GeForce RTX 4090 = " + (desktopGpu * 24) + " GB");
         int psu = data.get(com.createdatacenters.content.server.ServerPart.PSU);
         lines.add("  PSU: " + psu + " x 1600W");
         int ssd = data.get(com.createdatacenters.content.server.ServerPart.SSD);

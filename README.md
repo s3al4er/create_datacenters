@@ -30,7 +30,8 @@ Current version: **0.1.5**.
   PG27AQDM OLED** monitor with an **HDMI 2.1 cable** (64 blocks per segment, cable holders work,
   cutters return the cable) and place a **Keychron Q1 Pro** keyboard within 8 blocks of the
   monitor; RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
-  has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts.
+  has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts. The desktop RTX 4090 card can also be installed into an open server
+  chassis, sharing the server's 8 PCIe x16 slots with the H100 NVL cards.
 - **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), fiber
   (Core ↔ Core eBGP, Core ↔ Edge ↔ OLT ↔ ONT), rack power from a kinetic Create generator,
   RIR registry terminal (ASN + IPv4 prefixes, owner-locked deletion), 2U ISP devices
