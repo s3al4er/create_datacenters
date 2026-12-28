@@ -329,6 +329,13 @@ public final class DcosFs {
         }
     }
 
+    /** On-disk path of a binary blob (for memory-mapped loading), or null when absent. */
+    public synchronized Path blobFilePath(String abs) {
+        BlobEntry e = blobs.get(abs);
+        if (e == null) return null;
+        return blobDir().resolve(e.fileName);
+    }
+
     public synchronized boolean mkdir(String abs, boolean parents) {
         if (exists(abs)) return false;
         if (parents) {
