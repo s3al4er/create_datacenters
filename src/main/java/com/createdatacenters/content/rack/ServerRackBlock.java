@@ -209,7 +209,7 @@ public class ServerRackBlock extends BaseEntityBlock {
                                               Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.getItem() instanceof ServerItem && player.isShiftKeyDown()) {
             // Shift + item normally bypasses the block (Item#useOn handles it); this covers the rest.
-            InteractionResult result = tryInsertServer(level, pos, state, player, stack, hand, hit.getLocation());
+            InteractionResult result = tryInsertServer(level, pos, state, player, stack, hand, hit.getLocation(), hit.getDirection());
             if (result.consumesAction()) {
                 return ItemInteractionResult.sidedSuccess(level.isClientSide);
             }
@@ -227,13 +227,50 @@ public class ServerRackBlock extends BaseEntityBlock {
         if (rack == null) return InteractionResult.PASS;
 
         if (!level.isClientSide) {
+            Vec3 hitLocation = adjustFrontHit(lowerPos, lowerState, hit.getLocation(), hit.getDirection(), player);
+            BlockHitResult adjusted = new BlockHitResult(hitLocation, hit.getDirection(), hit.getBlockPos(), hit.isInside());
             if (player.isShiftKeyDown()) {
-                extractServer(level, lowerPos, lowerState, rack, player, hit.getLocation());
+                extractServer(level, lowerPos, lowerState, rack, player, hitLocation);
             } else {
-                handleEmptyHandClick(level, lowerPos, lowerState, rack, player, hit);
+                handleEmptyHandClick(level, lowerPos, lowerState, rack, player, adjusted);
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    /**
+     * Mounted equipment is visually recessed ~1px behind the full-cube rack collider. Intersecting the
+     * player's look ray with the equipment front plane (z = 15px) avoids vertical drift when clicking
+     * a 1U switch at an angle (which otherwise hit a server several rack units away).
+     */
+    private static Vec3 adjustFrontHit(BlockPos lowerPos, BlockState lowerState, Vec3 hitLocation, Direction clickedFace, Player player) {
+        if (player == null || clickedFace != lowerState.getValue(FACING)) return hitLocation;
+        Direction facing = lowerState.getValue(FACING);
+        Vec3 eye = player.getEyePosition(1.0f);
+        Vec3 look = player.getLookAngle();
+        float wx = (float) ((eye.x - lowerPos.getX()) * 16.0);
+        float wy = (float) ((eye.y - lowerPos.getY()) * 16.0);
+        float wz = (float) ((eye.z - lowerPos.getZ()) * 16.0);
+        float mx, my = wy, mz;
+        float mdx, mdy = (float) look.y, mdz;
+        switch (facing) {
+            case WEST -> { mx = wz; mz = 16.0f - wx; mdx = (float) look.z; mdz = (float) -look.x; }
+            case NORTH -> { mx = 16.0f - wx; mz = 16.0f - wz; mdx = (float) -look.x; mdz = (float) -look.z; }
+            case EAST -> { mx = 16.0f - wz; mz = wx; mdx = (float) -look.z; mdz = (float) look.x; }
+            default -> { mx = wx; mz = wz; mdx = (float) look.x; mdz = (float) look.z; }
+        }
+        if (Math.abs(mdz) < 1e-4f) return hitLocation;
+        float targetZ = RackLayout.CHASSIS_Z1_PX;
+        float t = (targetZ - mz) / mdz;
+        if (t <= 0.0f) return hitLocation;
+        float hitX = mx + t * mdx;
+        float hitY = my + t * mdy;
+        if (hitX < 0.5f || hitX > 15.5f || hitY < 0.5f || hitY > 31.5f) return hitLocation;
+        float[] worldLocal = RackLayout.rotateXZ(hitX / 16.0f, targetZ / 16.0f, facing);
+        return new Vec3(
+                lowerPos.getX() + worldLocal[0],
+                lowerPos.getY() + hitY / 16.0f,
+                lowerPos.getZ() + worldLocal[1]);
     }
 
     /**
@@ -327,7 +364,7 @@ public class ServerRackBlock extends BaseEntityBlock {
 
     /** Called from ServerItem#useOn when shift-right-clicking the rack with an assembled server. */
     public InteractionResult tryInsertServer(Level level, BlockPos clickedPos, BlockState state, Player player,
-                                             ItemStack stack, InteractionHand hand, Vec3 hitLocation) {
+                                             ItemStack stack, InteractionHand hand, Vec3 hitLocation, Direction clickedFace) {
         BlockPos lowerPos = lowerPos(state, clickedPos);
         BlockState lowerState = level.getBlockState(lowerPos);
         if (!(lowerState.getBlock() instanceof ServerRackBlock)) return InteractionResult.PASS;
@@ -341,6 +378,7 @@ public class ServerRackBlock extends BaseEntityBlock {
             return InteractionResult.CONSUME;
         }
 
+        hitLocation = adjustFrontHit(lowerPos, lowerState, hitLocation, clickedFace, player);
         int aimed = RackLayout.slotAt(hitLocation.y - lowerPos.getY());
         int slot = rack.findFreeSlot(aimed);
         if (slot < 0) {
@@ -433,7 +471,7 @@ public class ServerRackBlock extends BaseEntityBlock {
 
     /** Called from RackDeviceItem#useOn when shift-right-clicking the rack with a 2U ISP device. */
     public InteractionResult tryInsertDevice(Level level, BlockPos clickedPos, BlockState state, Player player,
-                                             ItemStack stack, InteractionHand hand, Vec3 hitLocation) {
+                                             ItemStack stack, InteractionHand hand, Vec3 hitLocation, Direction clickedFace) {
         BlockPos lowerPos = lowerPos(state, clickedPos);
         BlockState lowerState = level.getBlockState(lowerPos);
         if (!(lowerState.getBlock() instanceof ServerRackBlock)) return InteractionResult.PASS;
@@ -448,6 +486,7 @@ public class ServerRackBlock extends BaseEntityBlock {
             level.playSound(null, lowerPos, SoundEvents.DISPENSER_FAIL, SoundSource.BLOCKS, 0.6f, 1.2f);
             return InteractionResult.CONSUME;
         }
+        hitLocation = adjustFrontHit(lowerPos, lowerState, hitLocation, clickedFace, player);
         int slot = RackLayout.slotAt(hitLocation.y - lowerPos.getY());
         if (!rack.getServer(slot).isEmpty()) {
             player.displayClientMessage(Component.translatable("message.create_datacenters.rack_device_blocked").withStyle(ChatFormatting.RED), true);

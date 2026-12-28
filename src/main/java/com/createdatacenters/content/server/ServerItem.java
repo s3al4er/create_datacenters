@@ -36,7 +36,7 @@ public class ServerItem extends BlockItem {
         if (target.getBlock() instanceof ServerRackBlock rack) {
             if (context.getPlayer() == null) return InteractionResult.PASS;
             return rack.tryInsertServer(context.getLevel(), context.getClickedPos(), target, context.getPlayer(),
-                    context.getItemInHand(), context.getHand(), context.getClickLocation());
+                    context.getItemInHand(), context.getHand(), context.getClickLocation(), context.getClickedFace());
         }
         if (context.getPlayer() != null && context.getPlayer().isShiftKeyDown() && target.getBlock() instanceof ServerBlock server) {
             return server.handlePickUp(context.getLevel(), context.getClickedPos(), context.getPlayer());

@@ -28,7 +28,7 @@ public class RackDeviceItem extends Item {
             if (context.getPlayer() == null) return InteractionResult.PASS;
             if (!context.getPlayer().isShiftKeyDown()) return InteractionResult.PASS;
             return rack.tryInsertDevice(context.getLevel(), context.getClickedPos(), target, context.getPlayer(),
-                    context.getItemInHand(), context.getHand(), context.getClickLocation());
+                    context.getItemInHand(), context.getHand(), context.getClickLocation(), context.getClickedFace());
         }
         return InteractionResult.PASS;
     }
