@@ -17,21 +17,26 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Client-side cache of routed cable polylines.
  *
- * <p>Routes are expensive (corridor obstacle scan + rope solver), so they are computed lazily on
- * the client tick with a small time budget instead of being rebuilt for every link every second on
- * the render thread. Rendering always gets the last valid path (or a cheap straight fallback for a
- * brand-new link) and never stalls the frame. Routes are refreshed periodically to pick up newly
- * placed blocks, and immediately when the synced link set changes.</p>
+ * <p>Obstacle snapshots (anchor/block reads from the world) are prepared on the client thread with a
+ * tiny per-tick time budget, but the expensive A* route + rope physics solver runs on a dedicated
+ * background worker thread. The render thread only ever reads the last completed path (or a cheap
+ * straight fallback for a brand-new link), so cable recomputation no longer freezes the main thread
+ * on weak CPUs.</p>
  */
 public final class CablePathCache {
     private CablePathCache() {}
 
     private static final int REFRESH_TICKS = 100;
-    private static final long TICK_BUDGET_NANOS = 3_000_000L;
+    private static final long SNAPSHOT_BUDGET_NANOS = 2_000_000L;
     private static final double SECTION_LENGTH = 12.0;
     private static final double SECTION_INFLATE = 0.10;
 
@@ -46,8 +51,40 @@ public final class CablePathCache {
 
     private record Pending(Level level, ClientNetwork.LinkView link, long revision) {}
 
+    private static final class RouteJob {
+        final Level level;
+        final ClientNetwork.LinkView link;
+        final long revision;
+        final List<Vec3> points;
+        final List<Vec3> normals;
+        final List<List<AABB>> segmentObstacles;
+        volatile boolean cancelled;
+        volatile Future<?> future;
+
+        RouteJob(Level level, ClientNetwork.LinkView link, long revision,
+                 List<Vec3> points, List<Vec3> normals, List<List<AABB>> segmentObstacles) {
+            this.level = level;
+            this.link = link;
+            this.revision = revision;
+            this.points = points;
+            this.normals = normals;
+            this.segmentObstacles = segmentObstacles;
+        }
+    }
+
+    private record Completed(RouteJob job, RoutedCable route) {}
+
     private static final Map<ClientNetwork.LinkView, Entry> CACHE = new HashMap<>();
     private static final Set<Pending> PENDING = new HashSet<>();
+    private static final Map<ClientNetwork.LinkView, RouteJob> IN_FLIGHT = new HashMap<>();
+    private static final ConcurrentLinkedQueue<Completed> COMPLETED = new ConcurrentLinkedQueue<>();
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "create-datacenters-cable-router");
+        t.setDaemon(true);
+        return t;
+    });
+    private static Level lastLevel;
+    private static long lastRevision = -1;
 
     public static List<Vec3> get(Level level, ClientNetwork.LinkView link) {
         return getRouted(level, link).path();
@@ -73,41 +110,163 @@ public final class CablePathCache {
         PENDING.add(new Pending(level, link, revision));
     }
 
-    /** Processes a bounded slice of pending route computations once per client tick. */
+    /**
+     * Main-thread client tick: drains finished background routes, cancels obsolete jobs and starts
+     * lightweight snapshots (world block reads) for pending links within a small time budget.
+     */
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         Level level = mc.level;
         if (level == null) {
+            cancelInFlight();
             CACHE.clear();
             PENDING.clear();
+            COMPLETED.clear();
+            lastLevel = null;
+            lastRevision = ClientNetwork.revision();
             return;
         }
-        // Drop cache entries for links that no longer exist.
-        if (!CACHE.isEmpty()) {
-            Set<ClientNetwork.LinkView> live = new HashSet<>(ClientNetwork.links());
-            CACHE.keySet().removeIf(k -> !live.contains(k));
+        if (level != lastLevel) {
+            cancelInFlight();
+            CACHE.clear();
+            PENDING.clear();
+            COMPLETED.clear();
+            lastLevel = level;
+            lastRevision = ClientNetwork.revision();
+            return;
         }
+        long revision = ClientNetwork.revision();
+        if (revision != lastRevision) {
+            cancelInFlight();
+            lastRevision = revision;
+        }
+
+        Set<ClientNetwork.LinkView> live = new HashSet<>(ClientNetwork.links());
+        if (!CACHE.isEmpty()) CACHE.keySet().removeIf(k -> !live.contains(k));
+
+        drainCompleted(level, live, revision);
         if (PENDING.isEmpty()) return;
-        long deadline = System.nanoTime() + TICK_BUDGET_NANOS;
+
+        long deadline = System.nanoTime() + SNAPSHOT_BUDGET_NANOS;
         Iterator<Pending> it = PENDING.iterator();
         while (it.hasNext()) {
             Pending p = it.next();
             it.remove();
-            if (p.level() != level) continue;
-            long revision = ClientNetwork.revision();
-            if (!ClientNetwork.links().contains(p.link())) continue;
-            List<Vec3> path = compute(level, p.link());
-            long now = level.getGameTime();
-            Entry old = CACHE.get(p.link());
-            if (path.isEmpty() && old != null && !old.route().path().isEmpty()) {
-                // World chunks along the route may be temporarily unloaded: keep showing the old
-                // route and retry later instead of making the cable disappear.
-                CACHE.put(p.link(), new Entry(level, revision, now - REFRESH_TICKS + 20, old.route()));
-            } else {
-                CACHE.put(p.link(), new Entry(level, revision, now, route(path)));
+            if (p.level() != level || p.revision() != revision) continue;
+            if (!live.contains(p.link())) continue;
+            RouteJob existing = IN_FLIGHT.get(p.link());
+            if (existing != null && !existing.cancelled && existing.revision == revision) continue;
+            RouteJob job;
+            try {
+                job = prepare(level, p.link(), revision);
+            } catch (RuntimeException ex) {
+                CreateDatacenters.LOGGER.warn("Cable snapshot failed for {} <-> {}: {}", p.link().a(), p.link().b(), ex.toString());
+                CACHE.put(p.link(), new Entry(level, revision, level.getGameTime(), route(directPath(level, p.link()))));
+                continue;
             }
+            if (job == null) {
+                CACHE.put(p.link(), new Entry(level, revision, level.getGameTime(), RoutedCable.EMPTY));
+                continue;
+            }
+            submit(job);
             if (System.nanoTime() >= deadline) break;
         }
+    }
+
+    private static void drainCompleted(Level level, Set<ClientNetwork.LinkView> live, long revision) {
+        Completed c;
+        while ((c = COMPLETED.poll()) != null) {
+            RouteJob job = c.job;
+            if (IN_FLIGHT.get(job.link) == job) IN_FLIGHT.remove(job.link);
+            if (job.level != level || job.revision != revision || !live.contains(job.link)) continue;
+            long now = level.getGameTime();
+            Entry old = CACHE.get(job.link);
+            RoutedCable routed = c.route;
+            if (routed == null || routed.path().isEmpty()) {
+                if (old != null && !old.route().path().isEmpty()) {
+                    CACHE.put(job.link, new Entry(level, revision, now - REFRESH_TICKS + 20, old.route()));
+                } else {
+                    CACHE.put(job.link, new Entry(level, revision, now, RoutedCable.EMPTY));
+                }
+            } else {
+                CACHE.put(job.link, new Entry(level, revision, now, routed));
+            }
+        }
+    }
+
+    private static void submit(RouteJob job) {
+        IN_FLIGHT.put(job.link, job);
+        job.future = WORKER.submit(() -> {
+            try {
+                if (job.cancelled) return;
+                RoutedCable routed = computePrepared(job);
+                if (routed != null && !job.cancelled) COMPLETED.add(new Completed(job, routed));
+                else if (job.cancelled) COMPLETED.add(new Completed(job, null));
+            } catch (CancellationException ignored) {
+                COMPLETED.add(new Completed(job, null));
+            } catch (Throwable t) {
+                if (!job.cancelled) {
+                    CreateDatacenters.LOGGER.warn("Cable route failed for {} <-> {}: {}", job.link.a(), job.link.b(), t.toString());
+                }
+                COMPLETED.add(new Completed(job, null));
+            } finally {
+                Thread.interrupted(); // clear cancellation interrupt before taking the next job
+            }
+        });
+    }
+
+    private static void cancelInFlight() {
+        for (RouteJob job : IN_FLIGHT.values()) {
+            job.cancelled = true;
+            Future<?> f = job.future;
+            if (f != null) f.cancel(true);
+        }
+        IN_FLIGHT.clear();
+    }
+
+    private static RouteJob prepare(Level level, ClientNetwork.LinkView link, long revision) {
+        Vec3 a = CableRenderer.anchor(level, link.a());
+        Vec3 b = CableRenderer.anchor(level, link.b());
+        if (a == null || b == null) return null;
+        Vec3 na = CableRenderer.anchorNormal(level, link.a());
+        Vec3 nb = CableRenderer.anchorNormal(level, link.b());
+        if (na == null) na = new Vec3(0, 0, -1);
+        if (nb == null) nb = new Vec3(0, 0, -1);
+        List<Vec3> points = new ArrayList<>();
+        List<Vec3> normals = new ArrayList<>();
+        points.add(a);
+        normals.add(na);
+        for (BlockPos wp : link.via()) {
+            if (wp == null || !level.isLoaded(wp)) continue;
+            BlockState holderState = level.getBlockState(wp);
+            if (!(holderState.getBlock() instanceof CableHolderBlock)) continue;
+            points.add(CableHolderBlock.anchor(wp, holderState));
+            normals.add(CableHolderBlock.normal(holderState));
+        }
+        points.add(b);
+        normals.add(nb);
+        List<List<AABB>> obstacles = new ArrayList<>(Math.max(1, points.size() - 1));
+        for (int i = 0; i + 1 < points.size(); i++) {
+            obstacles.add(CableObstacles.collect(level, points.get(i), points.get(i + 1)));
+        }
+        return new RouteJob(level, link, revision, points, normals, obstacles);
+    }
+
+    private static RoutedCable computePrepared(RouteJob job) {
+        if (Thread.currentThread().isInterrupted() || job.cancelled) return null;
+        List<Vec3> full = new ArrayList<>();
+        for (int i = 0; i + 1 < job.points.size(); i++) {
+            if (Thread.currentThread().isInterrupted() || job.cancelled) return null;
+            List<Vec3> segment = CableRouter.route(
+                    job.points.get(i), job.normals.get(i),
+                    job.points.get(i + 1), job.normals.get(i + 1),
+                    job.segmentObstacles.get(i));
+            if (segment.isEmpty()) continue;
+            if (full.isEmpty()) full.addAll(segment);
+            else full.addAll(segment.subList(1, segment.size()));
+        }
+        if (Thread.currentThread().isInterrupted() || job.cancelled) return null;
+        return route(full);
     }
 
     private static RoutedCable route(List<Vec3> path) {
@@ -157,50 +316,5 @@ public final class CablePathCache {
         }
         points.add(b);
         return points;
-    }
-
-    private static List<Vec3> compute(Level level, ClientNetwork.LinkView link) {
-        Vec3 a = CableRenderer.anchor(level, link.a());
-        Vec3 b = CableRenderer.anchor(level, link.b());
-        if (a == null || b == null) return List.of();
-        Vec3 na = CableRenderer.anchorNormal(level, link.a());
-        Vec3 nb = CableRenderer.anchorNormal(level, link.b());
-        if (na == null) na = new Vec3(0, 0, -1);
-        if (nb == null) nb = new Vec3(0, 0, -1);
-        try {
-            List<Vec3> points = new ArrayList<>();
-            List<Vec3> normals = new ArrayList<>();
-            points.add(a);
-            normals.add(na);
-            for (BlockPos wp : link.via()) {
-                if (wp == null || !level.isLoaded(wp)) continue;
-                BlockState holderState = level.getBlockState(wp);
-                if (!(holderState.getBlock() instanceof CableHolderBlock)) continue;
-                points.add(CableHolderBlock.anchor(wp, holderState));
-                normals.add(CableHolderBlock.normal(holderState));
-            }
-            points.add(b);
-            normals.add(nb);
-            if (points.size() == 2) {
-                List<AABB> obstacles = CableObstacles.collect(level, a, b);
-                return CableRouter.route(a, na, b, nb, obstacles);
-            }
-            List<Vec3> full = new ArrayList<>();
-            for (int i = 0; i + 1 < points.size(); i++) {
-                Vec3 p0 = points.get(i);
-                Vec3 p1 = points.get(i + 1);
-                Vec3 n0 = normals.get(i);
-                Vec3 n1 = normals.get(i + 1);
-                List<AABB> obstacles = CableObstacles.collect(level, p0, p1);
-                List<Vec3> segment = CableRouter.route(p0, n0, p1, n1, obstacles);
-                if (segment.isEmpty()) continue;
-                if (full.isEmpty()) full.addAll(segment);
-                else full.addAll(segment.subList(1, segment.size()));
-            }
-            return full;
-        } catch (RuntimeException ex) {
-            CreateDatacenters.LOGGER.warn("Cable route failed for {} <-> {}: {}", link.a(), link.b(), ex.toString());
-            return directPath(level, link);
-        }
     }
 }

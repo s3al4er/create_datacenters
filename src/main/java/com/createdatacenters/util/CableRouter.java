@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.concurrent.CancellationException;
 
 /**
  * Collision-aware cable routing shared by the cable renderer (and usable on either side).
@@ -50,6 +51,7 @@ public final class CableRouter {
      * @param rawObstacles solid AABBs in world coordinates (not inflated)
      */
     public static List<Vec3> route(Vec3 start, Vec3 startNormal, Vec3 end, Vec3 endNormal, List<AABB> rawObstacles) {
+        checkCancelled();
         Vec3 nA = normalizeOr(startNormal, new Vec3(0, 0, -1));
         Vec3 nB = normalizeOr(endNormal, new Vec3(0, 0, -1));
 
@@ -103,7 +105,9 @@ public final class CableRouter {
             PointIndex index = new PointIndex(collisionObstacles, 1.0);
             double rest = ropeLength / n;
             double[] mid = new double[3];
-            for (int iter = 0; iter < SOLVER_ITERATIONS; iter++) {
+            int iterations = n > 240 ? 40 : (n > 120 ? 52 : SOLVER_ITERATIONS);
+            for (int iter = 0; iter < iterations; iter++) {
+                if ((iter & 3) == 0) checkCancelled();
                 for (int i = 1; i < n; i++) ys[i] -= GRAVITY_STEP;
                 for (int i = 0; i < n; i++) solveDistance(xs, ys, zs, i, n, rest);
                 for (int i = n - 1; i >= 0; i--) solveDistance(xs, ys, zs, i, n, rest);
@@ -113,6 +117,7 @@ public final class CableRouter {
             }
             // Relax tiny solver jaggies while preserving collision clearance.
             for (int pass = 0; pass < 2; pass++) {
+                checkCancelled();
                 smooth(xs, ys, zs, n);
                 for (int i = 0; i < n; i++) solveDistance(xs, ys, zs, i, n, rest);
                 for (int i = n - 1; i >= 0; i--) solveDistance(xs, ys, zs, i, n, rest);
@@ -275,6 +280,7 @@ public final class CableRouter {
         int expanded = 0;
         boolean found = false;
         while (!open.isEmpty()) {
+            if ((expanded & 127) == 0) checkCancelled();
             Node cur = open.poll();
             if (closed[cur.id]) continue;
             closed[cur.id] = true;
@@ -391,6 +397,7 @@ public final class CableRouter {
         out.add(points.get(0));
         int i = 0;
         while (i < points.size() - 1) {
+            checkCancelled();
             int j = points.size() - 1;
             while (j > i + 1 && segmentBlocked(points.get(i), points.get(j), obstacles)) {
                 j--;
@@ -399,6 +406,10 @@ public final class CableRouter {
             i = j;
         }
         return out;
+    }
+
+    private static void checkCancelled() {
+        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
     }
 
     // --- geometry helpers ---------------------------------------------------------------------
