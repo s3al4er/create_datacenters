@@ -78,6 +78,62 @@ public final class Ipv4Util {
         return parseCidr(text) != null;
     }
 
+    /**
+     * IANA special-purpose IPv4 ranges that are not publicly routable on the Internet
+     * (RFC 6890 / bogon space): private, loopback, link-local, CGNAT, documentation, multicast,
+     * reserved/broadcast and the 0.0.0.0/8 "this network" block.
+     */
+    private static final Cidr[] SPECIAL_USE = {
+            parseCidr("0.0.0.0/8"),
+            parseCidr("10.0.0.0/8"),
+            parseCidr("100.64.0.0/10"),
+            parseCidr("127.0.0.0/8"),
+            parseCidr("169.254.0.0/16"),
+            parseCidr("172.16.0.0/12"),
+            parseCidr("192.0.0.0/24"),
+            parseCidr("192.0.2.0/24"),
+            parseCidr("192.88.99.0/24"),
+            parseCidr("192.168.0.0/16"),
+            parseCidr("198.18.0.0/15"),
+            parseCidr("198.51.100.0/24"),
+            parseCidr("203.0.113.0/24"),
+            parseCidr("224.0.0.0/4"),
+            parseCidr("240.0.0.0/4")
+    };
+
+    /** True when the whole block lies inside a special-use (non-Internet) range. */
+    public static boolean isSpecialUse(Cidr cidr) {
+        if (cidr == null) return true;
+        for (Cidr special : SPECIAL_USE) {
+            if (special.contains(cidr)) return true;
+        }
+        return false;
+    }
+
+    /** True when the block intersects any special-use (non-Internet) range. */
+    public static boolean overlapsSpecialUse(Cidr cidr) {
+        if (cidr == null) return true;
+        for (Cidr special : SPECIAL_USE) {
+            if (special.contains(cidr) || cidr.contains(special)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether a prefix may be registered in RIR and announced via BGP: no 0.0.0.0/prefix,
+     * no /0 or 0.0.0.0 supernets, and no public announcement overlapping special-use space.
+     */
+    public static boolean isAnnounceable(Cidr cidr) {
+        if (cidr == null) return false;
+        if (cidr.prefix() == 0) return false;
+        if (cidr.network() == 0L) return false;
+        return !overlapsSpecialUse(cidr);
+    }
+
+    public static boolean isAnnounceable(String text) {
+        return isAnnounceable(parseCidr(text));
+    }
+
     public static long nthAddress(Cidr cidr, int index) {
         long size = cidr.lastHost() - cidr.firstHost() + 1;
         if (size <= 0) return -1;

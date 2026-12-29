@@ -46,7 +46,10 @@ Current version: **0.1.5**.
 - **Simplified BGP** — fiber between Core Routers establishes an eBGP session; routers advertise
   their registered prefixes with AS-path loop prevention and transit support. Core routers can
   announce a default route (`Internet transit`), enabling real HTTP/DNS/ping from DCOS in connected
-  networks. Edge pools and shared CGNAT IPs are validated against the Core BGP table.
+  networks. Edge pools and shared CGNAT IPs are validated against the Core BGP table. RIR rejects
+  `0.0.0.0/…` and `/0` prefixes (including supernets covering the whole Internet) as well as
+  special-use / non-public ranges (private, loopback, link-local, CGNAT, multicast, documentation,
+  etc.); legacy entries with such prefixes are automatically disabled when the registry loads.
 - **Configuration GUIs (RMB)** — server (owner, trusted players, public access, power,
   hardware list, SSH root password hashed with Argon2id), router (LAN subnet, discovered LAN
   devices, WAN → LAN port forwards), Core router (ASN/prefix, BGP peers, RIB, transit toggle),

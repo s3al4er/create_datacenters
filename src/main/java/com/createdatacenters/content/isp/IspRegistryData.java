@@ -37,9 +37,16 @@ public class IspRegistryData extends SavedData {
 
     public static IspRegistryData load(CompoundTag tag, HolderLookup.Provider registries) {
         IspRegistryData data = new IspRegistryData();
+        boolean removedInvalid = false;
         ListTag list = tag.getList("providers", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag c = list.getCompound(i);
+            String prefix = c.getString("prefix");
+            // Disable legacy whole-Internet / special-use entries that were registered before validation existed.
+            if (!Ipv4Util.isAnnounceable(prefix)) {
+                removedInvalid = true;
+                continue;
+            }
             UUID owner = null;
             String rawOwner = c.getString("owner");
             if (!rawOwner.isEmpty()) {
@@ -48,9 +55,10 @@ public class IspRegistryData extends SavedData {
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-            data.entries.add(new IspEntry(c.getString("name"), c.getInt("asn"), c.getString("prefix"),
+            data.entries.add(new IspEntry(c.getString("name"), c.getInt("asn"), prefix,
                     owner, c.getString("ownerName")));
         }
+        if (removedInvalid) data.setDirty();
         return data;
     }
 
@@ -83,7 +91,8 @@ public class IspRegistryData extends SavedData {
     }
 
     public boolean isValidProvider(int asn, String prefix) {
-        return find(asn, prefix) != null;
+        IspEntry entry = find(asn, prefix);
+        return entry != null && Ipv4Util.isAnnounceable(entry.prefix());
     }
 
     /** Registers a provider; returns an error message or null on success. */
@@ -99,7 +108,17 @@ public class IspRegistryData extends SavedData {
         String cleanPrefix = prefix == null ? "" : prefix.trim();
         if (cleanName.isEmpty()) return "Provider name is empty";
         if (asn < 1 || asn > 65535) return "ASN must be 1..65535";
-        if (!Ipv4Util.isValidCidr(cleanPrefix)) return "Invalid IPv4 prefix (use CIDR like 198.18.1.0/24)";
+        Ipv4Util.Cidr cidr = Ipv4Util.parseCidr(cleanPrefix);
+        if (cidr == null) return "Invalid IPv4 prefix (use CIDR like 203.114.0.0/24)";
+        if (cidr.prefix() == 0 || cidr.network() == 0L) {
+            return "Prefix " + cleanPrefix + " cannot be announced (0.0.0.0 and /0 prefixes are not allowed)";
+        }
+        if (Ipv4Util.isSpecialUse(cidr)) {
+            return "Prefix " + cleanPrefix + " is a special-use (non-Internet) range and cannot be announced";
+        }
+        if (Ipv4Util.overlapsSpecialUse(cidr)) {
+            return "Prefix " + cleanPrefix + " overlaps special-use (non-Internet) address space and cannot be announced";
+        }
         for (IspEntry e : entries) {
             if (e.asn() == asn) return "ASN " + asn + " is already registered";
             if (e.prefix().equalsIgnoreCase(cleanPrefix)) return "Prefix " + cleanPrefix + " is already registered";

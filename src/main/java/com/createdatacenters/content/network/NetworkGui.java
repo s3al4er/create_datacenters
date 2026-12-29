@@ -326,6 +326,11 @@ public final class NetworkGui {
                             "Invalid ASN or IPv4 prefix", v);
                     return;
                 }
+                if (!Ipv4Util.isAnnounceable(prefix)) {
+                    sendDevice(player, level, GuiSyncPayload.TYPE_CORE, action.pos(), action.slot(), action.sub(),
+                            "Prefix " + prefix + " cannot be announced (0.0.0.0, /0 and special-use ranges are forbidden)", v);
+                    return;
+                }
                 if (!IspRegistryData.get(level).isValidProvider(asn, prefix)) {
                     sendDevice(player, level, GuiSyncPayload.TYPE_CORE, action.pos(), action.slot(), action.sub(),
                             "AS" + asn + " / " + prefix + " is not registered in RIR", v);
@@ -354,12 +359,12 @@ public final class NetworkGui {
                 boolean sharedOk = sharedIp.isEmpty() || Ipv4Util.parseIp(sharedIp) >= 0;
                 if (!poolOk) {
                     sendDevice(player, level, GuiSyncPayload.TYPE_EDGE, action.pos(), action.slot(), action.sub(),
-                            "Invalid subscriber IPv4 pool (CIDR like 198.18.1.0/24)", v);
+                            "Invalid subscriber IPv4 pool (CIDR like 203.114.0.0/24)", v);
                     return;
                 }
                 if (!sharedOk) {
                     sendDevice(player, level, GuiSyncPayload.TYPE_EDGE, action.pos(), action.slot(), action.sub(),
-                            "Invalid shared IPv4 address (e.g. 198.18.1.1)", v);
+                            "Invalid shared IPv4 address (e.g. 203.114.0.1)", v);
                     return;
                 }
                 if (pool.isEmpty() && sharedIp.isEmpty()) {
