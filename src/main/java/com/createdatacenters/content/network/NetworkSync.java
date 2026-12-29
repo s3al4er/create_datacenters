@@ -116,11 +116,13 @@ public final class NetworkSync {
 
     @EventBusSubscriber(modid = CreateDatacenters.MOD_ID)
     public static final class GameEvents {
+        private static int pruneTicker;
         private GameEvents() {}
 
         @SubscribeEvent
         public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
             if (event.getEntity() instanceof ServerPlayer player) {
+                NetworkData.pruneInvalid(player.server.overworld());
                 NetworkData.broadcast(player.serverLevel());
             }
         }
@@ -136,6 +138,10 @@ public final class NetworkSync {
         public static void onServerTick(ServerTickEvent.Post event) {
             DcosServerSessions.tick(event.getServer());
             ScriptResourceManager.tick(event.getServer());
+            if (++pruneTicker >= 20) {
+                pruneTicker = 0;
+                NetworkData.pruneInvalid(event.getServer().overworld());
+            }
         }
 
         @SubscribeEvent

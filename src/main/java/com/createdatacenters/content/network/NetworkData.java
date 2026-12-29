@@ -1,8 +1,18 @@
 package com.createdatacenters.content.network;
 
+import com.createdatacenters.content.isp.OntBlock;
+import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.laptop.LaptopBlock;
+import com.createdatacenters.content.pc.KeyboardBlock;
+import com.createdatacenters.content.pc.MonitorBlock;
+import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerPanelBlock;
+import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
+import com.createdatacenters.content.server.ServerBlock;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
+import com.createdatacenters.util.RackLayout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -10,10 +20,14 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -117,6 +131,162 @@ public class NetworkData extends SavedData {
     private static boolean isDeviceEndpoint(NetworkEndpoint e, BlockPos rackPos, Kind kind, int deviceIndex) {
         return e.kind() == kind && e.pos().equals(rackPos)
                 && com.createdatacenters.content.isp.RackDevices.deviceIndexFromPort(e.port()) == deviceIndex;
+    }
+
+    /**
+     * Drops links whose endpoint block/device no longer exists and removes stale holder waypoints.
+     * This also catches removals that bypass {@code playerWillDestroy} (commands, explosions,
+     * contraptions, chunk edits, etc.), so no ghost cables are left behind.
+     */
+    public static void pruneInvalid(Level level) {
+        if (level == null || level.isClientSide) return;
+        NetworkData data = get(level);
+        if (data.pruneInvalidInternal(level)) {
+            data.setDirty();
+            broadcast(level);
+        }
+    }
+
+    private boolean pruneInvalidInternal(Level level) {
+        if (links.isEmpty()) return false;
+        boolean changed = false;
+        Iterator<Link> it = links.iterator();
+        while (it.hasNext()) {
+            Link link = it.next();
+            EndpointState a = checkEndpoint(level, link.a());
+            EndpointState b = a == EndpointState.INVALID ? EndpointState.INVALID : checkEndpoint(level, link.b());
+            if (a == EndpointState.INVALID || b == EndpointState.INVALID) {
+                it.remove();
+                changed = true;
+                continue;
+            }
+            if (a == EndpointState.UNLOADED || b == EndpointState.UNLOADED) continue;
+            List<BlockPos> via = pruneVia(level, link.via());
+            if (via != link.via()) {
+                links.set(indexOf(link), new Link(link.a(), link.b(), via));
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private int indexOf(Link link) {
+        for (int i = 0; i < links.size(); i++) {
+            if (links.get(i) == link) return i;
+        }
+        return -1;
+    }
+
+    private static List<BlockPos> pruneVia(Level level, List<BlockPos> via) {
+        if (via.isEmpty()) return via;
+        List<BlockPos> out = null;
+        for (int i = 0; i < via.size(); i++) {
+            BlockPos p = via.get(i);
+            if (level.isLoaded(p) && !CableHolderBlock.isHolder(level.getBlockState(p))) {
+                if (out == null) out = new ArrayList<>(via.subList(0, i));
+                continue;
+            }
+            if (out != null) out.add(p);
+        }
+        return out == null ? via : List.copyOf(out);
+    }
+
+    private enum EndpointState { VALID, INVALID, UNLOADED }
+
+    private static EndpointState checkEndpoint(Level level, NetworkEndpoint e) {
+        BlockPos pos = e.pos();
+        if (!level.isLoaded(pos)) return EndpointState.UNLOADED;
+        return isEndpointValid(level, e) ? EndpointState.VALID : EndpointState.INVALID;
+    }
+
+    private static boolean isLowerRack(Level level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.getBlock() instanceof ServerRackBlock
+                && state.getValue(ServerRackBlock.HALF) == DoubleBlockHalf.LOWER;
+    }
+
+    private static boolean isEndpointValid(Level level, NetworkEndpoint e) {
+        BlockPos pos = e.pos();
+        BlockState state = level.getBlockState(pos);
+        switch (e.kind()) {
+            case ROUTER_PORT:
+                return state.getBlock() instanceof RouterBlock
+                        && e.port() >= 0 && e.port() < RouterBlock.PORT_COUNT;
+            case ROUTER_WAN:
+                return state.getBlock() instanceof RouterBlock;
+            case SWITCH_PORT: {
+                if (!isLowerRack(level, pos)) return false;
+                return state.getBlock() instanceof ServerRackBlock rack && rack.hasBuiltInSwitch()
+                        && e.port() >= 0 && e.port() < RackLayout.SWITCH_PORT_COUNT;
+            }
+            case SERVER: {
+                if (e.port() < 0) return state.getBlock() instanceof ServerBlock;
+                if (!isLowerRack(level, pos)) return false;
+                ServerRackBlockEntity rack = ServerRackBlock.getRack(level, pos);
+                return rack != null && e.port() < RackLayout.SLOT_COUNT && !rack.getServer(e.port()).isEmpty();
+            }
+            case GENERATOR:
+                return state.getBlock() instanceof PowerGeneratorBlock;
+            case RACK_POWER:
+                return isLowerRack(level, pos);
+            case LAPTOP:
+                return state.getBlock() instanceof LaptopBlock;
+            case ONT_FIBER:
+            case ONT_LAN:
+                return state.getBlock() instanceof OntBlock;
+            case CORE_FIBER:
+            case EDGE_FIBER:
+            case OLT_FIBER: {
+                if (!isLowerRack(level, pos)) return false;
+                ServerRackBlockEntity rack = ServerRackBlock.getRack(level, pos);
+                if (rack == null) return false;
+                int deviceIndex = RackDevices.deviceIndexFromPort(e.port());
+                if (deviceIndex < 0 || deviceIndex >= RackLayout.SLOT_COUNT * RackLayout.RACK_DEVICES_PER_SLOT) return false;
+                ItemStack device = rack.getDevice(deviceIndex);
+                RackDevices.DeviceKind kind = RackDevices.kindOf(device);
+                return kind != null && RackDevices.fiberKind(kind) == e.kind();
+            }
+            case PLAIN_SWITCH_PORT:
+            case MANAGED_SWITCH_PORT: {
+                if (state.getBlock() instanceof StandaloneSwitchBlock) {
+                    return e.kind() == Kind.PLAIN_SWITCH_PORT && e.port() >= 0 && e.port() < RackLayout.PLAIN_SWITCH_PORTS;
+                }
+                if (state.getBlock() instanceof ManagedSwitchBlock) {
+                    return e.kind() == Kind.MANAGED_SWITCH_PORT && e.port() >= 0 && e.port() < ManagedSwitchConfig.PORTS;
+                }
+                if (state.getBlock() instanceof ServerRackBlock) {
+                    if (!isLowerRack(level, pos)) return false;
+                    ServerRackBlockEntity rack = ServerRackBlock.getRack(level, pos);
+                    if (rack == null) return false;
+                    int unit = RackLayout.plainSwitchSlot(e.port());
+                    if (unit < 0 || unit >= RackLayout.U_COUNT) return false;
+                    ItemStack sw = rack.getSwitch(unit);
+                    return e.kind() == Kind.MANAGED_SWITCH_PORT
+                            ? RackDevices.isManagedSwitch(sw)
+                            : RackDevices.isPlainSwitch(sw);
+                }
+                return false;
+            }
+            case STANDALONE_SWITCH_PORT:
+                return state.getBlock() instanceof StandaloneSwitchBlock
+                        && e.port() >= 0 && e.port() < RackLayout.PLAIN_SWITCH_PORTS;
+            case PANEL_INPUT:
+                return state.getBlock() instanceof PowerPanelBlock;
+            case PANEL_OUTPUT:
+                return state.getBlock() instanceof PowerPanelBlock
+                        && e.port() >= 0 && e.port() < PowerPanelBlock.OUTPUT_COUNT;
+            case PC:
+            case PC_HDMI:
+            case PC_USB:
+            case PC_POWER:
+                return state.getBlock() instanceof PcBlock;
+            case MONITOR_HDMI:
+                return state.getBlock() instanceof MonitorBlock;
+            case KEYBOARD_USB:
+                return state.getBlock() instanceof KeyboardBlock;
+            default:
+                return true;
+        }
     }
 
     // --- link bookkeeping --------------------------------------------------------------------
