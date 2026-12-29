@@ -37,13 +37,22 @@ public class PowerGeneratorRenderer implements BlockEntityRenderer<PowerGenerato
         // rotated to FACING, which points along the negative axis for NORTH/WEST.
         if (facing.getAxisDirection() == Direction.AxisDirection.NEGATIVE) angle = -angle;
 
+        // Local +Z points along FACING. Extend the shaft to a block face only when a Create kinetic
+        // block sits there; otherwise stop flush with the casing collars so it does not stick out.
+        boolean positiveConnected = be.getLevel() != null
+                && PowerGeneratorBlock.hasKineticNeighbor(be.getLevel(), be.getBlockPos(), facing);
+        boolean negativeConnected = be.getLevel() != null
+                && PowerGeneratorBlock.hasKineticNeighbor(be.getLevel(), be.getBlockPos(), facing.getOpposite());
+        float z0 = negativeConnected ? 0.0f : 3.0f / 16f;
+        float z1 = positiveConnected ? 1.0f : 13.0f / 16f;
+
         pose.pushPose();
         pose.translate(0.5, 0.5, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.mulPose(Axis.ZP.rotationDegrees(angle));
         pose.translate(-0.5, -0.5, -0.5);
         VertexConsumer vc = buffers.getBuffer(SHAFT_RT);
-        QuadBoxes.box(pose, vc, 6.0f / 16f, 6.0f / 16f, 0.0f, 10.0f / 16f, 10.0f / 16f, 1.0f,
+        QuadBoxes.box(pose, vc, 6.0f / 16f, 6.0f / 16f, z0, 10.0f / 16f, 10.0f / 16f, z1,
                 yaw, packedLight, packedOverlay);
         pose.popPose();
         if (buffers instanceof MultiBufferSource.BufferSource bs) bs.endBatch(SHAFT_RT);

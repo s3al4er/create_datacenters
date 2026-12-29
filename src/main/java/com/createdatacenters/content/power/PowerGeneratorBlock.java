@@ -103,7 +103,7 @@ public class PowerGeneratorBlock extends BaseEntityBlock {
         float best = 0f;
         for (Direction direction : new Direction[]{facing, facing.getOpposite()}) {
             BlockEntity be = level.getBlockEntity(pos.relative(direction));
-            if (be == null) continue;
+            if (!isKinetic(be)) continue;
             try {
                 Method method = be.getClass().getMethod("getSpeed");
                 Object result = method.invoke(be);
@@ -116,6 +116,21 @@ public class PowerGeneratorBlock extends BaseEntityBlock {
             }
         }
         return best;
+    }
+
+    /** True when the given direction at the generator's shaft axis holds a Create kinetic block. */
+    public static boolean hasKineticNeighbor(Level level, BlockPos pos, Direction direction) {
+        return isKinetic(level.getBlockEntity(pos.relative(direction)));
+    }
+
+    private static boolean isKinetic(BlockEntity be) {
+        if (be == null) return false;
+        try {
+            be.getClass().getMethod("getSpeed");
+            return true;
+        } catch (NoSuchMethodException | RuntimeException ignored) {
+            return false;
+        }
     }
 
     @Override

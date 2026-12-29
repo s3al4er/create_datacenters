@@ -5,6 +5,7 @@
     "metal_dark": "create_datacenters:block/metal_dark",
     "apc_rack_panel": "create_datacenters:block/apc_rack_panel",
     "apc_rack_top": "create_datacenters:block/apc_rack_top",
+    "apc_rack_hatch": "create_datacenters:block/apc_rack_hatch",
     "metal_grey": "create_datacenters:block/metal_grey",
     "apc_rack_badge": "create_datacenters:block/apc_rack_badge",
     "particle": "create_datacenters:block/apc_rack_frame"

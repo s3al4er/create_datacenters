@@ -109,7 +109,8 @@ public class EnergyConverterBlock extends BaseEntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (NetworkHelper.isNetworkCable(player.getMainHandItem())) return InteractionResult.PASS;
+        // Any held item (power cables, EE wire spools, blocks...) must reach its own useOn handler first.
+        if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
         if (player.isShiftKeyDown()) return InteractionResult.PASS;
         if (!level.isClientSide) {
             int stored = 0;
