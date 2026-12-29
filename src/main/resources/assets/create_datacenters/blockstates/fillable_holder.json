@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "filled=false": {
+      "model": "create_datacenters:block/fillable_holder"
+    },
+    "filled=true": {
+      "model": "create_datacenters:block/fillable_holder"
+    }
+  }
+}

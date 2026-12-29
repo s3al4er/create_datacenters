@@ -125,7 +125,7 @@ public final class NetworkHelper {
 
     /** Handles a click on a cable holder while holding a network cable; returns true when handled. */
     public static boolean tryHolderClick(Level level, Player player, ItemStack stack, BlockState state, BlockPos pos) {
-        if (!(state.getBlock() instanceof CableHolderBlock)) return false;
+        if (!CableHolderBlock.isHolder(state)) return false;
         if (getPending(stack) == null) {
             error(player, "message.create_datacenters.holder_need_port");
             return true;

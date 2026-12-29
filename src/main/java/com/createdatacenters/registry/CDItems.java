@@ -130,6 +130,10 @@ public final class CDItems {
             props -> new HintBlockItem(CDBlocks.CABLE_HOLDER.get(), "tooltip.create_datacenters.cable_holder.hint", props),
             new Item.Properties().stacksTo(16));
 
+    public static final DeferredItem<HintBlockItem> FILLABLE_HOLDER = ITEMS.registerItem("fillable_holder",
+            props -> new HintBlockItem(CDBlocks.FILLABLE_HOLDER.get(), "tooltip.create_datacenters.fillable_holder.hint", props),
+            new Item.Properties().stacksTo(64));
+
     public static final DeferredItem<CableCutterItem> CABLE_CUTTER = ITEMS.registerItem("cable_cutter",
             CableCutterItem::new, new Item.Properties().stacksTo(1));
 

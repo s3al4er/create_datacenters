@@ -272,5 +272,8 @@
   "category.create_datacenters.switches": "Switches",
   "category.create_datacenters.power": "Power",
   "category.create_datacenters.cables": "Cables",
-  "category.create_datacenters.isp": "Provider"
+  "category.create_datacenters.isp": "Provider",
+  "block.create_datacenters.fillable_holder": "Fillable Cable Holder",
+  "item.create_datacenters.fillable_holder": "Fillable Cable Holder",
+  "tooltip.create_datacenters.fillable_holder.hint": "RMB with any block to copy its texture; Shift+RMB clears it. Click with a cable to route through it"
 }

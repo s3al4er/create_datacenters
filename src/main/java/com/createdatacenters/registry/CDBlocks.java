@@ -3,6 +3,7 @@ package com.createdatacenters.registry;
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.isp.OntBlock;
 import com.createdatacenters.content.network.CableHolderBlock;
+import com.createdatacenters.content.network.FillableHolderBlock;
 import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.network.ManagedSwitchBlock;
 import com.createdatacenters.content.rack.ApcRackBlock;
@@ -130,6 +131,13 @@ public final class CDBlocks {
 
     public static final DeferredBlock<CableHolderBlock> CABLE_HOLDER = BLOCKS.register("cable_holder",
             () -> new CableHolderBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(0.8f, 2.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
+    public static final DeferredBlock<FillableHolderBlock> FILLABLE_HOLDER = BLOCKS.register("fillable_holder",
+            () -> new FillableHolderBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.METAL)
                     .strength(0.8f, 2.0f)
                     .sound(SoundType.METAL)

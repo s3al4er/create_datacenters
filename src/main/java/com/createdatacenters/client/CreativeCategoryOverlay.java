@@ -251,7 +251,7 @@ public final class CreativeCategoryOverlay {
         add(Category.POWER, CDItems.POWER_GENERATOR.get(), CDItems.POWER_PANEL.get());
         add(Category.CABLES, CDItems.LAN_CABLE.get(), CDItems.POWER_CABLE.get(),
                 CDItems.FIBER_CABLE.get(), CDItems.HDMI_CABLE.get(), CDItems.USB_CABLE.get(),
-                CDItems.CABLE_HOLDER.get(), CDItems.CABLE_CUTTER.get());
+                CDItems.CABLE_HOLDER.get(), CDItems.FILLABLE_HOLDER.get(), CDItems.CABLE_CUTTER.get());
         add(Category.PROVIDER, CDItems.RIR.get(), CDItems.ONT.get(),
                 CDItems.ISP_CORE_ROUTER.get(), CDItems.ISP_EDGE_ROUTER.get(), CDItems.ISP_OLT.get());
     }

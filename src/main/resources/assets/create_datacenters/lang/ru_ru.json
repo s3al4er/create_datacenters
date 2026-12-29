@@ -272,5 +272,8 @@
   "category.create_datacenters.switches": "Свичи",
   "category.create_datacenters.power": "Питание",
   "category.create_datacenters.cables": "Кабели",
-  "category.create_datacenters.isp": "Провайдер"
+  "category.create_datacenters.isp": "Провайдер",
+  "block.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
+  "item.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
+  "tooltip.create_datacenters.fillable_holder.hint": "ПКМ любым блоком — скопировать текстуру; Shift+ПКМ — очистить. Клик кабелем добавляет его в маршрут"
 }

@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "create_datacenters:block/fillable_holder_default",
+    "particle": "create_datacenters:block/fillable_holder_default"
+  }
+}

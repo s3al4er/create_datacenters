@@ -2,6 +2,7 @@ package com.createdatacenters.registry;
 
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.CableRenderBlockEntity;
+import com.createdatacenters.content.network.FillableHolderBlockEntity;
 import com.createdatacenters.content.network.ManagedSwitchBlockEntity;
 import com.createdatacenters.content.pc.PcBlockEntity;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
@@ -53,6 +54,11 @@ public final class CDBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CableRenderBlockEntity>> CABLE_RENDER =
             BLOCK_ENTITIES.register("cable_render", () -> BlockEntityType.Builder
                     .of(CableRenderBlockEntity::new, CDBlocks.LAPTOP.get(), CDBlocks.ONT.get(), CDBlocks.MONITOR.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FillableHolderBlockEntity>> FILLABLE_HOLDER =
+            BLOCK_ENTITIES.register("fillable_holder", () -> BlockEntityType.Builder
+                    .of(FillableHolderBlockEntity::new, CDBlocks.FILLABLE_HOLDER.get())
                     .build(null));
 
     public static void register(IEventBus modBus) {

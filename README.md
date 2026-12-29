@@ -95,7 +95,10 @@ Current version: **0.1.5**.
   can delete it and free the ASN/prefix; attempts by other players are rejected. Legacy entries
   without an owner can only be removed by a server operator.
 - **Cable holders & cutters** — cable holders route cables through waypoints (works for LAN,
-  fiber and power cables) with no limit on the number of holders. Only LAN cables have a length
+  fiber and power cables) with no limit on the number of holders. The **Fillable Cable Holder** is a
+  full-block copycat holder: RMB with any block (not cables/components) copies its texture, Shift+RMB
+  clears it, and clicking with a cable routes through it; its default skin is a neutral copycat-style
+  texture. Only LAN cables have a length
   limit: at most 100 blocks per segment, and each holder starts a new segment with a fresh 100-block
   limit. Fiber and power cables have no length limit. Cable cutters (RMB on a visible cable or port)
   remove a cable and return it as an item.

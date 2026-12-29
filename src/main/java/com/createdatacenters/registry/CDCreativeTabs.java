@@ -55,6 +55,7 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.APC_RACK.get());
                 output.accept(CDItems.FIBER_CABLE.get());
                 output.accept(CDItems.CABLE_HOLDER.get());
+                output.accept(CDItems.FILLABLE_HOLDER.get());
                 output.accept(CDItems.CABLE_CUTTER.get());
             })
             .build());

@@ -2,6 +2,7 @@ package com.createdatacenters.client;
 
 import com.createdatacenters.CreateDatacenters;
 import com.createdatacenters.content.network.CableHolderBlock;
+import com.createdatacenters.content.network.FillableHolderBlock;
 import com.createdatacenters.util.CableRouter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -56,18 +57,21 @@ public final class CablePathCache {
         final ClientNetwork.LinkView link;
         final long revision;
         final List<Vec3> points;
-        final List<Vec3> normals;
+        final List<Vec3> startNormals;
+        final List<Vec3> endNormals;
         final List<List<AABB>> segmentObstacles;
         volatile boolean cancelled;
         volatile Future<?> future;
 
         RouteJob(Level level, ClientNetwork.LinkView link, long revision,
-                 List<Vec3> points, List<Vec3> normals, List<List<AABB>> segmentObstacles) {
+                 List<Vec3> points, List<Vec3> startNormals, List<Vec3> endNormals,
+                 List<List<AABB>> segmentObstacles) {
             this.level = level;
             this.link = link;
             this.revision = revision;
             this.points = points;
-            this.normals = normals;
+            this.startNormals = startNormals;
+            this.endNormals = endNormals;
             this.segmentObstacles = segmentObstacles;
         }
     }
@@ -234,22 +238,42 @@ public final class CablePathCache {
         if (nb == null) nb = new Vec3(0, 0, -1);
         List<Vec3> points = new ArrayList<>();
         List<Vec3> normals = new ArrayList<>();
+        List<Boolean> centerWaypoints = new ArrayList<>();
         points.add(a);
         normals.add(na);
+        centerWaypoints.add(false);
         for (BlockPos wp : link.via()) {
             if (wp == null || !level.isLoaded(wp)) continue;
             BlockState holderState = level.getBlockState(wp);
-            if (!(holderState.getBlock() instanceof CableHolderBlock)) continue;
+            if (!CableHolderBlock.isHolder(holderState)) continue;
             points.add(CableHolderBlock.anchor(wp, holderState));
             normals.add(CableHolderBlock.normal(holderState));
+            centerWaypoints.add(holderState.getBlock() instanceof FillableHolderBlock);
         }
         points.add(b);
         normals.add(nb);
+        centerWaypoints.add(false);
+        List<Vec3> startNormals = new ArrayList<>(Math.max(1, points.size() - 1));
+        List<Vec3> endNormals = new ArrayList<>(Math.max(1, points.size() - 1));
+        for (int i = 0; i + 1 < points.size(); i++) {
+            Vec3 sn = normals.get(i);
+            Vec3 en = normals.get(i + 1);
+            if (centerWaypoints.get(i)) {
+                Vec3 d = points.get(i + 1).subtract(points.get(i));
+                if (d.lengthSqr() > 1e-8) sn = d.normalize();
+            }
+            if (centerWaypoints.get(i + 1)) {
+                Vec3 d = points.get(i).subtract(points.get(i + 1));
+                if (d.lengthSqr() > 1e-8) en = d.normalize();
+            }
+            startNormals.add(sn);
+            endNormals.add(en);
+        }
         List<List<AABB>> obstacles = new ArrayList<>(Math.max(1, points.size() - 1));
         for (int i = 0; i + 1 < points.size(); i++) {
             obstacles.add(CableObstacles.collect(level, points.get(i), points.get(i + 1)));
         }
-        return new RouteJob(level, link, revision, points, normals, obstacles);
+        return new RouteJob(level, link, revision, points, startNormals, endNormals, obstacles);
     }
 
     private static RoutedCable computePrepared(RouteJob job) {
@@ -258,8 +282,8 @@ public final class CablePathCache {
         for (int i = 0; i + 1 < job.points.size(); i++) {
             if (Thread.currentThread().isInterrupted() || job.cancelled) return null;
             List<Vec3> segment = CableRouter.route(
-                    job.points.get(i), job.normals.get(i),
-                    job.points.get(i + 1), job.normals.get(i + 1),
+                    job.points.get(i), job.startNormals.get(i),
+                    job.points.get(i + 1), job.endNormals.get(i),
                     job.segmentObstacles.get(i));
             if (segment.isEmpty()) continue;
             if (full.isEmpty()) full.addAll(segment);
@@ -311,7 +335,7 @@ public final class CablePathCache {
         for (BlockPos wp : link.via()) {
             if (wp == null || !level.isLoaded(wp)) continue;
             BlockState holderState = level.getBlockState(wp);
-            if (!(holderState.getBlock() instanceof CableHolderBlock)) continue;
+            if (!CableHolderBlock.isHolder(holderState)) continue;
             points.add(CableHolderBlock.anchor(wp, holderState));
         }
         points.add(b);

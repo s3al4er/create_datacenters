@@ -166,7 +166,7 @@ public final class CableObstacles {
         BlockState state = level.getBlockState(pos);
         if (state.isAir()) return;
         // Cable holders are clips the cable is routed through, never an obstacle.
-        if (state.getBlock() instanceof CableHolderBlock) return;
+        if (CableHolderBlock.isHolder(state)) return;
         if (state.getBlock() instanceof ServerRackBlock) {
             if (state.getValue(ServerRackBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER) {
                 Direction facing = state.getValue(ServerRackBlock.FACING);
