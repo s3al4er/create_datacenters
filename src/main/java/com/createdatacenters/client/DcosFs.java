@@ -372,29 +372,39 @@ public final class DcosFs {
     }
 
     public synchronized boolean remove(String abs, boolean recursive) {
+        boolean previous = suppressNotify;
+        suppressNotify = true;
+        boolean removed;
+        try {
+            removed = removeInternal(abs, recursive);
+        } finally {
+            suppressNotify = previous;
+        }
+        if (removed) notifyChanged();
+        return removed;
+    }
+
+    private boolean removeInternal(String abs, boolean recursive) {
         if (abs.equals("/")) return false;
         if (files.containsKey(abs)) {
             files.remove(abs);
             modes.remove(abs);
-            notifyChanged();
             return true;
         }
         BlobEntry blob = blobs.remove(abs);
         if (blob != null) {
             modes.remove(abs);
             try { Files.deleteIfExists(blobDir().resolve(blob.fileName)); } catch (IOException ignored) {}
-            notifyChanged();
             return true;
         }
         if (!dirs.contains(abs)) return false;
-        if (!list(abs).isEmpty() && !recursive) return false;
         List<String> children = list(abs);
+        if (!children.isEmpty() && !recursive) return false;
         for (String child : children) {
-            remove(childPath(abs, child), true);
+            removeInternal(childPath(abs, child), true);
         }
         dirs.remove(abs);
         modes.remove(abs);
-        notifyChanged();
         return true;
     }
 
@@ -421,16 +431,28 @@ public final class DcosFs {
             if (exists(dst)) return false;
             List<String> descendants = new ArrayList<>();
             collect(src, descendants);
-            if (!mkdir(dst, true)) return false;
-            for (String d : descendants) {
-                String rel = d.equals(src) ? "" : d.substring(src.length() + 1);
-                String target = rel.isEmpty() ? dst : childPath(dst, rel);
-                if (dirs.contains(d)) {
-                    mkdir(target, true);
-                } else if (files.containsKey(d)) {
-                    write(target, files.get(d));
-                    if (modes.containsKey(d)) modes.put(target, modes.get(d));
+            boolean previous = suppressNotify;
+            suppressNotify = true;
+            try {
+                if (!mkdir(dst, true)) return false;
+                for (String d : descendants) {
+                    String rel = d.equals(src) ? "" : d.substring(src.length() + 1);
+                    String target = rel.isEmpty() ? dst : childPath(dst, rel);
+                    if (dirs.contains(d)) {
+                        mkdir(target, true);
+                    } else if (files.containsKey(d)) {
+                        write(target, files.get(d));
+                        if (modes.containsKey(d)) modes.put(target, modes.get(d));
+                    } else if (blobs.containsKey(d)) {
+                        byte[] data = readBlob(d);
+                        if (data != null) {
+                            writeBlob(target, data);
+                            if (modes.containsKey(d)) modes.put(target, modes.get(d));
+                        }
+                    }
                 }
+            } finally {
+                suppressNotify = previous;
             }
             notifyChanged();
             return true;

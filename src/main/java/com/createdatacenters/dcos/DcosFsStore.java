@@ -17,6 +17,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Server-side persistent store for per-device DCOS filesystems. Every laptop and every assembled
@@ -28,6 +32,30 @@ public final class DcosFsStore {
     private DcosFsStore() {}
 
     private static final Map<String, DcosFs> CACHE = new ConcurrentHashMap<>();
+
+    /** Debounced background persistence: bulk operations never compress NBT on the server thread. */
+    private static final ScheduledExecutorService SAVER = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "dcos-fs-saver");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final Map<String, ScheduledFuture<?>> PENDING_SAVES = new ConcurrentHashMap<>();
+    private static final long SAVE_DELAY_MS = 250L;
+
+    private static String cacheKey(MinecraftServer server, String key) {
+        return dir(server).toAbsolutePath() + "|" + key;
+    }
+
+    private static void scheduleSave(MinecraftServer server, String key, DcosFs fs) {
+        String cacheKey = cacheKey(server, key);
+        PENDING_SAVES.compute(cacheKey, (k, existing) -> {
+            if (existing != null && !existing.isDone()) return existing;
+            return SAVER.schedule(() -> {
+                PENDING_SAVES.remove(k);
+                save(server, key, fs);
+            }, SAVE_DELAY_MS, TimeUnit.MILLISECONDS);
+        });
+    }
 
     private static String sanitize(String s) {
         return s.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -65,8 +93,7 @@ public final class DcosFsStore {
 
     private static DcosFs get(MinecraftServer server, String key) {
         Path dir = dir(server);
-        String cacheKey = dir.toAbsolutePath() + "|" + key;
-        return CACHE.computeIfAbsent(cacheKey, k -> loadOrCreate(server, key, dir));
+        return CACHE.computeIfAbsent(cacheKey(server, key), k -> loadOrCreate(server, key, dir));
     }
 
     private static DcosFs loadOrCreate(MinecraftServer server, String key, Path dir) {
@@ -86,7 +113,7 @@ public final class DcosFsStore {
         }
         final DcosFs result = fs;
         result.setBlobRoot(dir.resolve("blobs").resolve(sanitize(key)));
-        result.setChangeListener(() -> save(server, key, result));
+        result.setChangeListener(() -> scheduleSave(server, key, result));
         if (!Files.isRegularFile(file)) {
             save(server, key, result);
         }
@@ -112,11 +139,18 @@ public final class DcosFsStore {
 
     /** Saves all cached filesystems and drops references (server stopping). */
     public static synchronized void flushAndClear(MinecraftServer server) {
+        String baseDir = dir(server).toAbsolutePath().toString();
+        for (Map.Entry<String, ScheduledFuture<?>> e : PENDING_SAVES.entrySet()) {
+            if (!e.getKey().startsWith(baseDir)) continue;
+            ScheduledFuture<?> f = e.getValue();
+            if (f != null) f.cancel(false);
+            PENDING_SAVES.remove(e.getKey());
+        }
         for (Map.Entry<String, DcosFs> e : CACHE.entrySet()) {
             int sep = e.getKey().lastIndexOf('|');
             if (sep < 0) continue;
             String base = e.getKey().substring(0, sep);
-            if (!base.startsWith(dir(server).toAbsolutePath().toString())) continue;
+            if (!base.startsWith(baseDir)) continue;
             String key = e.getKey().substring(sep + 1);
             save(server, key, e.getValue());
         }
