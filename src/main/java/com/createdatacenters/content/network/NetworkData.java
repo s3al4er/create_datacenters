@@ -6,6 +6,7 @@ import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
 import com.createdatacenters.content.pc.PcBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
@@ -336,6 +337,8 @@ public class NetworkData extends SavedData {
             }
             case GENERATOR:
                 return state.getBlock() instanceof PowerGeneratorBlock;
+            case CONVERTER:
+                return state.getBlock() instanceof EnergyConverterBlock;
             case RACK_POWER:
                 return isLowerRack(level, pos);
             case LAPTOP:
@@ -507,6 +510,7 @@ public class NetworkData extends SavedData {
         NetworkEndpoint rack = new NetworkEndpoint(Kind.RACK_POWER, rackPos, 0);
         for (NetworkEndpoint partner : partnersOf(rack)) {
             if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.CONVERTER && EnergyConverterBlock.isSupplying(level, partner.pos())) return true;
             if (partner.kind() == Kind.PANEL_OUTPUT
                     && NetworkEngine.panelOutputActive(level, this, partner.pos(), partner.port())) return true;
         }
@@ -518,6 +522,7 @@ public class NetworkData extends SavedData {
         NetworkEndpoint input = new NetworkEndpoint(Kind.PC_POWER, pcPos, 0);
         for (NetworkEndpoint partner : partnersOf(input)) {
             if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.CONVERTER && EnergyConverterBlock.isSupplying(level, partner.pos())) return true;
             if (partner.kind() == Kind.PANEL_OUTPUT
                     && NetworkEngine.panelOutputActive(level, this, partner.pos(), partner.port())) return true;
         }

@@ -14,6 +14,7 @@ import com.createdatacenters.content.network.ManagedSwitchBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.NetworkHelper;
 import com.createdatacenters.content.network.RouterBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.server.ServerBlock;
@@ -128,7 +129,7 @@ public final class CableRenderer {
     }
 
     private static boolean isPower(NetworkEndpoint e) {
-        return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER || e.kind() == Kind.PC_POWER;
+        return e.kind() == Kind.GENERATOR || e.kind() == Kind.CONVERTER || e.kind() == Kind.RACK_POWER || e.kind() == Kind.PC_POWER;
     }
 
     private static boolean isFiber(NetworkEndpoint e) {
@@ -184,8 +185,14 @@ public final class CableRenderer {
             case GENERATOR -> {
                 if (state.getBlock() instanceof PowerGeneratorBlock) facing = state.getValue(PowerGeneratorBlock.FACING);
                 x = 8f;
-                y = 6.6f;
+                y = 8.0f;
                 z = 16f;
+            }
+            case CONVERTER -> {
+                if (state.getBlock() instanceof EnergyConverterBlock) facing = state.getValue(EnergyConverterBlock.FACING);
+                x = 8f;
+                y = 6.0f;
+                z = 15.5f;
             }
             case RACK_POWER -> {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);
@@ -337,6 +344,11 @@ public final class CableRenderer {
                 if (state.getBlock() instanceof PowerGeneratorBlock) facing = state.getValue(PowerGeneratorBlock.FACING);
                 dx = 0f;
                 dz = 1f; // output sits on the shaft end of the front face
+            }
+            case CONVERTER -> {
+                if (state.getBlock() instanceof EnergyConverterBlock) facing = state.getValue(EnergyConverterBlock.FACING);
+                dx = 0f;
+                dz = 1f;
             }
             case RACK_POWER -> {
                 if (state.getBlock() instanceof ServerRackBlock) facing = state.getValue(ServerRackBlock.FACING);

@@ -13,6 +13,7 @@ import com.createdatacenters.content.pc.KeyboardBlock;
 import com.createdatacenters.content.pc.MonitorBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.network.RouterBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
@@ -54,6 +55,13 @@ public final class CDBlocks {
             () -> new PowerGeneratorBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.METAL)
                     .strength(3.5f, 6.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
+
+    public static final DeferredBlock<EnergyConverterBlock> ENERGY_CONVERTER = BLOCKS.register("energy_converter",
+            () -> new EnergyConverterBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.5f, 3.0f)
                     .sound(SoundType.METAL)
                     .noOcclusion()));
 

@@ -1,0 +1,48 @@
+package com.createdatacenters.client;
+
+import com.createdatacenters.CreateDatacenters;
+import com.createdatacenters.content.power.PowerGeneratorBlock;
+import com.createdatacenters.content.power.PowerGeneratorBlockEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Draws the generator's 4x4 px shaft (centred at 8,8 px like a Create shaft), rotating at the adjacent Create RPM. */
+public class PowerGeneratorRenderer implements BlockEntityRenderer<PowerGeneratorBlockEntity> {
+    private static final ResourceLocation SHAFT_TEX =
+            ResourceLocation.fromNamespaceAndPath(CreateDatacenters.MOD_ID, "textures/block/shaft.png");
+    private static final RenderType SHAFT_RT = RenderType.entityCutoutNoCull(SHAFT_TEX);
+
+    public PowerGeneratorRenderer(BlockEntityRendererProvider.Context context) {}
+
+    @Override
+    public void render(PowerGeneratorBlockEntity be, float partialTick, PoseStack pose,
+                       MultiBufferSource buffers, int packedLight, int packedOverlay) {
+        BlockState state = be.getBlockState();
+        if (!(state.getBlock() instanceof PowerGeneratorBlock)) return;
+        Direction facing = state.getValue(PowerGeneratorBlock.FACING);
+        float yaw = -facing.toYRot();
+        long gameTime = be.getLevel() == null ? 0L : be.getLevel().getGameTime();
+        float rpm = be.getLevel() == null ? 0f : PowerGeneratorBlock.findSignedRpm(be.getLevel(), be.getBlockPos());
+        // Create's RPM unit: 1 RPM = 6 deg/s = 0.3 deg/tick.
+        float angle = (gameTime + partialTick) * rpm * 0.3f;
+
+        pose.pushPose();
+        pose.translate(0.5, 0.5, 0.5);
+        pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        pose.mulPose(Axis.ZP.rotationDegrees(angle));
+        pose.translate(-0.5, -0.5, -0.5);
+        VertexConsumer vc = buffers.getBuffer(SHAFT_RT);
+        QuadBoxes.box(pose, vc, 6.0f / 16f, 6.0f / 16f, 0.0f, 10.0f / 16f, 10.0f / 16f, 1.0f,
+                yaw, packedLight, packedOverlay);
+        pose.popPose();
+        if (buffers instanceof MultiBufferSource.BufferSource bs) bs.endBatch(SHAFT_RT);
+    }
+}

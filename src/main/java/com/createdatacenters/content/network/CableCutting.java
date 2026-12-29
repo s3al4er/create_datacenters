@@ -85,8 +85,8 @@ public final class CableCutting {
     private static Item dropItem(NetworkData.Link link) {
         Kind ka = link.a().kind();
         Kind kb = link.b().kind();
-        if (ka == Kind.GENERATOR || ka == Kind.RACK_POWER || ka == Kind.PC_POWER
-                || kb == Kind.GENERATOR || kb == Kind.RACK_POWER || kb == Kind.PC_POWER) {
+        if (ka == Kind.GENERATOR || ka == Kind.CONVERTER || ka == Kind.RACK_POWER || ka == Kind.PC_POWER
+                || kb == Kind.GENERATOR || kb == Kind.CONVERTER || kb == Kind.RACK_POWER || kb == Kind.PC_POWER) {
             return CDItems.POWER_CABLE.get();
         }
         if (NetworkHelper.isFiberKind(ka) || NetworkHelper.isFiberKind(kb)) {

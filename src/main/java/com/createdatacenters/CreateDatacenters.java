@@ -1,6 +1,7 @@
 package com.createdatacenters;
 
 import com.createdatacenters.content.network.NetworkSync;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.dcos.DcosConfig;
 import com.createdatacenters.registry.CDBlockEntities;
 import com.createdatacenters.registry.CDBlocks;
@@ -24,6 +25,7 @@ public class CreateDatacenters {
         CDBlockEntities.register(modBus);
         CDCreativeTabs.register(modBus);
         modBus.addListener(NetworkSync::registerPayloads);
+        modBus.addListener(EnergyConverterBlock::registerCapabilities);
         modContainer.registerConfig(ModConfig.Type.SERVER, DcosConfig.SPEC);
         LOGGER.info("Create: Datacenters loaded");
     }

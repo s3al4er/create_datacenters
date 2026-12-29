@@ -5,6 +5,8 @@ import com.createdatacenters.content.network.CableRenderBlockEntity;
 import com.createdatacenters.content.network.FillableHolderBlockEntity;
 import com.createdatacenters.content.network.ManagedSwitchBlockEntity;
 import com.createdatacenters.content.pc.PcBlockEntity;
+import com.createdatacenters.content.power.EnergyConverterBlockEntity;
+import com.createdatacenters.content.power.PowerGeneratorBlockEntity;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.RouterBlockEntity;
 import com.createdatacenters.content.rack.ServerRackBlockEntity;
@@ -44,6 +46,16 @@ public final class CDBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PowerPanelBlockEntity>> POWER_PANEL =
             BLOCK_ENTITIES.register("power_panel", () -> BlockEntityType.Builder
                     .of(PowerPanelBlockEntity::new, CDBlocks.POWER_PANEL.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PowerGeneratorBlockEntity>> POWER_GENERATOR =
+            BLOCK_ENTITIES.register("power_generator", () -> BlockEntityType.Builder
+                    .of(PowerGeneratorBlockEntity::new, CDBlocks.POWER_GENERATOR.get())
+                    .build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<EnergyConverterBlockEntity>> ENERGY_CONVERTER =
+            BLOCK_ENTITIES.register("energy_converter", () -> BlockEntityType.Builder
+                    .of(EnergyConverterBlockEntity::new, CDBlocks.ENERGY_CONVERTER.get())
                     .build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PcBlockEntity>> PC =

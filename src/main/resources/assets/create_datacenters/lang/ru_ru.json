@@ -59,7 +59,7 @@
   "item.create_datacenters.ethernet_switch": "Ethernet-свич (1U)",
   "tooltip.create_datacenters.ethernet_switch.hint": "Shift+ПКМ — установить в стойку; 8 LAN-портов, можно соединять в цепочки",
   "tooltip.create_datacenters.router.hint": "Источник интернета: 4 LAN-порта сзади и WiFi (радиус 64 блока); ПКМ открывает настройки (только владелец/доверенные)",
-  "tooltip.create_datacenters.generator.hint": "Нужно вращение Create с любой стороны; ПКМ — обороты и статус",
+  "tooltip.create_datacenters.generator.hint": "Нужно вращение Create на концах вала (спереди/сзади); ПКМ — обороты и статус",
   "tooltip.create_datacenters.lan_cable.hint": "ПКМ по порту роутера / свича стойки / сервера, затем ПКМ по второму порту; сегмент LAN до 100 блоков, каждый держатель начинает новый сегмент",
   "tooltip.create_datacenters.cable_holder.hint": "Кликайте по нему любым кабелем между двумя портами, чтобы проложить кабель через него",
   "tooltip.create_datacenters.cable_cutter.hint": "ПКМ по кабелю (или его порту), чтобы разрезать кабель",
@@ -276,5 +276,13 @@
   "block.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
   "item.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
   "tooltip.create_datacenters.fillable_holder.hint": "ПКМ любым блоком — скопировать текстуру; Shift+ПКМ — очистить. Клик кабелем добавляет его в маршрут",
-  "message.create_datacenters.router_access_denied": "Доступ запрещён: менять настройки роутера могут только владелец и доверенные игроки (владелец: %s)"
+  "message.create_datacenters.router_access_denied": "Доступ запрещён: менять настройки роутера могут только владелец и доверенные игроки (владелец: %s)",
+  "block.create_datacenters.energy_converter": "Конвертер энергии (FE -> питание)",
+  "item.create_datacenters.energy_converter": "Конвертер энергии (FE -> питание)",
+  "tooltip.create_datacenters.energy_converter.hint": "Принимает FE от Converter из Create: Electro Energetics (режим нагрузки) или любого FE-хранилища; передний порт подключается кабелем питания",
+  "endpoint.create_datacenters.converter": "Конвертер энергии",
+  "port.create_datacenters.converter": "Выход питания конвертера энергии",
+  "message.create_datacenters.converter_status": "Конвертер энергии: %s / %s FE (%s)",
+  "message.create_datacenters.converter_running": "подаёт питание",
+  "message.create_datacenters.converter_stopped": "нет заряда FE"
 }

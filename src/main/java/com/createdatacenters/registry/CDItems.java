@@ -76,6 +76,10 @@ public final class CDItems {
             props -> new RackDeviceItem(props, "tooltip.create_datacenters.ethernet_switch.hint"),
             new Item.Properties().stacksTo(8));
 
+    public static final DeferredItem<HintBlockItem> ENERGY_CONVERTER = ITEMS.registerItem("energy_converter",
+            props -> new HintBlockItem(CDBlocks.ENERGY_CONVERTER.get(), "tooltip.create_datacenters.energy_converter.hint", props),
+            new Item.Properties().stacksTo(16));
+
     public static final DeferredItem<HintBlockItem> POWER_PANEL = ITEMS.registerItem("power_panel",
             props -> new HintBlockItem(CDBlocks.POWER_PANEL.get(), "tooltip.create_datacenters.power_panel.hint", props),
             new Item.Properties().stacksTo(8));

@@ -8,6 +8,7 @@ import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.pc.PcBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
 import com.createdatacenters.content.network.NetworkEndpoint.Kind;
@@ -1126,6 +1127,7 @@ public final class NetworkEngine {
         NetworkEndpoint input = new NetworkEndpoint(Kind.PANEL_INPUT, panelPos, 0);
         for (NetworkEndpoint partner : net.partnersOf(input)) {
             if (partner.kind() == Kind.GENERATOR && PowerGeneratorBlock.isGenerating(level, partner.pos())) return true;
+            if (partner.kind() == Kind.CONVERTER && EnergyConverterBlock.isSupplying(level, partner.pos())) return true;
             if (partner.kind() == Kind.PANEL_OUTPUT
                     && panelOutputOn(level, net, partner.pos(), partner.port())
                     && panelInputPowered(level, net, partner.pos(), visited)) return true;

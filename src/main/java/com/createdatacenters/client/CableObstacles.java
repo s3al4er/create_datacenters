@@ -7,6 +7,7 @@ import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.util.PcLayout;
 import com.createdatacenters.content.network.CableHolderBlock;
 import com.createdatacenters.content.network.RouterBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
 import com.createdatacenters.content.server.ServerBlock;
@@ -100,12 +101,19 @@ public final class CableObstacles {
     private static final float[][] GENERATOR_BOXES = {
             {1.5f, 0, 2.5f, 14.5f, 1.6f, 13.5f},      // skid
             {2.8f, 1.6f, 3.8f, 13.2f, 10.4f, 12.2f},  // housing
-            {6, 4.6f, 0, 10, 8.6f, 16},               // shaft
+            {6, 6.0f, 0, 10, 10.0f, 16},              // shaft
             {2.4f, 1.3f, 5.1f, 13.6f, 10.7f, 6.5f},   // coil rings
             {2.4f, 1.3f, 9.5f, 13.6f, 10.7f, 10.9f},
-            {5.4f, 4, 3.0f, 10.6f, 9.2f, 3.8f},       // shaft collars
-            {5.4f, 4, 12.2f, 10.6f, 9.2f, 13},
+            {5.4f, 5.5f, 3.0f, 10.6f, 10.5f, 3.8f},    // shaft collars
+            {5.4f, 5.5f, 12.2f, 10.6f, 10.5f, 13},
             {10.2f, 10.4f, 5.6f, 12.6f, 11.5f, 10.2f} // terminal box
+    };
+
+    private static final float[][] CONVERTER_BOXES = {
+            {1.5f, 0, 2.5f, 14.5f, 1.5f, 13.5f},
+            {2.5f, 1.5f, 3.5f, 13.5f, 10.5f, 13.5f},
+            {3.0f, 2.0f, 13.5f, 13.0f, 9.5f, 14.5f},
+            {7.3f, 5.3f, 14.5f, 8.7f, 6.7f, 15.5f}
     };
 
     public static List<AABB> collect(Level level, Vec3 a, Vec3 b) {
@@ -205,6 +213,10 @@ public final class CableObstacles {
         }
         if (state.getBlock() instanceof PowerGeneratorBlock) {
             addModelBoxes(out, pos, state.getValue(PowerGeneratorBlock.FACING), GENERATOR_BOXES);
+            return;
+        }
+        if (state.getBlock() instanceof EnergyConverterBlock) {
+            addModelBoxes(out, pos, state.getValue(EnergyConverterBlock.FACING), CONVERTER_BOXES);
             return;
         }
         VoxelShape shape = state.getCollisionShape(level, pos, CollisionContext.empty());

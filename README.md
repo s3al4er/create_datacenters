@@ -33,6 +33,7 @@ Current version: **0.1.5**.
   its rear power input. RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
   has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts. The desktop RTX 4090 card can also be installed into an open server
   chassis, sharing the server's 8 PCIe x16 slots with the H100 NVL cards.
+- **Power** — the kinetic generator only couples to a Create kinetic block on its shaft ends (4×4 px shaft centred like a Create shaft; its BER rotates at the adjacent RPM); the Energy Converter accepts FE (including from Create: Electro Energetics' Converter in load mode, or any FE storage) and supplies racks/PCs/panels through a power cable.
 - **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), **router WiFi**
   (64-block radius, WPA2 password stored as an Argon2id hash, owner/trusted-player router settings GUI;
   laptop/PC shell: `wifi scan`, `wifi connect <ssid> <password>`, `wifi status`, `wifi disconnect`, and

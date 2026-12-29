@@ -39,6 +39,7 @@ public final class CDCreativeTabs {
                 output.accept(CDItems.USB_CABLE.get());
                 output.accept(CDItems.ROUTER.get());
                 output.accept(CDItems.POWER_GENERATOR.get());
+                output.accept(CDItems.ENERGY_CONVERTER.get());
                 output.accept(CDItems.POWER_PANEL.get());
                 output.accept(CDItems.LAPTOP.get());
                 output.accept(CDItems.LAN_CABLE.get());

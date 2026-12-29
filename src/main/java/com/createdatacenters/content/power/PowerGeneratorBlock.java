@@ -12,8 +12,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -22,6 +24,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.EnumMap;
 import java.util.Locale;
@@ -31,7 +34,7 @@ import java.util.Map;
  * Kinetic generator: converts Create rotation (a shaft / cogwheel / any kinetic block entity directly adjacent
  * to it) into power for the datacenter network. Right-click (empty hand) reports the detected RPM.
  */
-public class PowerGeneratorBlock extends HorizontalDirectionalBlock {
+public class PowerGeneratorBlock extends BaseEntityBlock {
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     private static final Map<Direction, VoxelShape> SHAPES = new EnumMap<>(Direction.class);
 
@@ -47,8 +50,19 @@ public class PowerGeneratorBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
+    protected MapCodec<? extends BaseEntityBlock> codec() {
         return simpleCodec(PowerGeneratorBlock::new);
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new PowerGeneratorBlockEntity(pos, state);
     }
 
     @Override
@@ -74,17 +88,28 @@ public class PowerGeneratorBlock extends HorizontalDirectionalBlock {
     /**
      * Duck-typed read of the rotation speed: Create's kinetic block entities expose a public {@code getSpeed()}
      * (RPM). Looking it up dynamically keeps this addon free of a hard compile-time dependency on Create.
+     * Only the two shaft ends (along the generator's FACING axis) drive the generator; a motor or shaft
+     * placed on a side face does not connect to the generator's shaft.
      */
     public static float findRpm(Level level, BlockPos pos) {
+        return Math.abs(findSignedRpm(level, pos));
+    }
+
+    /** Signed RPM at the generator's shaft ends (negative when a Create motor turns in reverse). */
+    public static float findSignedRpm(Level level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        Direction facing = state.getBlock() instanceof PowerGeneratorBlock
+                ? state.getValue(FACING) : Direction.SOUTH;
         float best = 0f;
-        for (Direction direction : Direction.values()) {
+        for (Direction direction : new Direction[]{facing, facing.getOpposite()}) {
             BlockEntity be = level.getBlockEntity(pos.relative(direction));
             if (be == null) continue;
             try {
                 Method method = be.getClass().getMethod("getSpeed");
                 Object result = method.invoke(be);
                 if (result instanceof Number number) {
-                    best = Math.max(best, Math.abs(number.floatValue()));
+                    float speed = number.floatValue();
+                    if (Math.abs(speed) > Math.abs(best)) best = speed;
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
                 // not a kinetic block entity

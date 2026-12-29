@@ -248,7 +248,7 @@ public final class CreativeCategoryOverlay {
         add(Category.SWITCHES, CDItems.ROUTER.get(), CDItems.STANDALONE_SWITCH.get(),
                 CDItems.MANAGED_SWITCH.get(), CDItems.MANAGED_SWITCH_1U.get(),
                 CDItems.ETHERNET_SWITCH.get());
-        add(Category.POWER, CDItems.POWER_GENERATOR.get(), CDItems.POWER_PANEL.get());
+        add(Category.POWER, CDItems.POWER_GENERATOR.get(), CDItems.ENERGY_CONVERTER.get(), CDItems.POWER_PANEL.get());
         add(Category.CABLES, CDItems.LAN_CABLE.get(), CDItems.POWER_CABLE.get(),
                 CDItems.FIBER_CABLE.get(), CDItems.HDMI_CABLE.get(), CDItems.USB_CABLE.get(),
                 CDItems.CABLE_HOLDER.get(), CDItems.FILLABLE_HOLDER.get(), CDItems.CABLE_CUTTER.get());

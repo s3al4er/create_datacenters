@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "create_datacenters:block/energy_converter"
+    },
+    "facing=west": {
+      "model": "create_datacenters:block/energy_converter",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "create_datacenters:block/energy_converter",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "create_datacenters:block/energy_converter",
+      "y": 270
+    }
+  }
+}

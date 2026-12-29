@@ -346,6 +346,9 @@ public final class NetworkHelper {
         if (state.getBlock() instanceof PowerGeneratorBlock) {
             return new NetworkEndpoint(Kind.GENERATOR, pos, 0);
         }
+        if (state.getBlock() instanceof com.createdatacenters.content.power.EnergyConverterBlock) {
+            return new NetworkEndpoint(Kind.CONVERTER, pos, 0);
+        }
         if (state.getBlock() instanceof ServerRackBlock) {
             return new NetworkEndpoint(Kind.RACK_POWER, ServerRackBlock.lowerPos(state, pos), 0);
         }
@@ -370,8 +373,8 @@ public final class NetworkHelper {
     public static boolean canLinkPower(NetworkEndpoint a, NetworkEndpoint b) {
         Kind ka = a.kind();
         Kind kb = b.kind();
-        boolean sourceA = ka == Kind.GENERATOR || ka == Kind.PANEL_OUTPUT;
-        boolean sourceB = kb == Kind.GENERATOR || kb == Kind.PANEL_OUTPUT;
+        boolean sourceA = ka == Kind.GENERATOR || ka == Kind.CONVERTER || ka == Kind.PANEL_OUTPUT;
+        boolean sourceB = kb == Kind.GENERATOR || kb == Kind.CONVERTER || kb == Kind.PANEL_OUTPUT;
         boolean targetA = ka == Kind.RACK_POWER || ka == Kind.PC_POWER || ka == Kind.PANEL_INPUT;
         boolean targetB = kb == Kind.RACK_POWER || kb == Kind.PC_POWER || kb == Kind.PANEL_INPUT;
         return (sourceA && targetB) || (sourceB && targetA);

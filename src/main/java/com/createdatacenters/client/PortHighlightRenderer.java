@@ -18,6 +18,7 @@ import com.createdatacenters.content.network.NetworkHelper;
 import com.createdatacenters.content.network.PowerCableItem;
 import com.createdatacenters.content.network.StandaloneSwitchBlock;
 import com.createdatacenters.content.network.RouterBlock;
+import com.createdatacenters.content.power.EnergyConverterBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlock;
 import com.createdatacenters.content.rack.ServerRackBlock;
@@ -203,6 +204,7 @@ public final class PortHighlightRenderer {
             case EDGE_FIBER -> Component.translatable("port.create_datacenters.edge_fiber", RackDevices.fiberPortFromPort(e.port()) + 1);
             case OLT_FIBER -> Component.translatable("port.create_datacenters.olt_fiber", RackDevices.fiberPortFromPort(e.port()) + 1);
             case GENERATOR -> Component.translatable("port.create_datacenters.generator");
+            case CONVERTER -> Component.translatable("port.create_datacenters.converter");
             case RACK_POWER -> Component.translatable("port.create_datacenters.rack_power");
             case PC -> Component.translatable("port.create_datacenters.pc");
             case PC_HDMI -> Component.translatable("port.create_datacenters.pc_hdmi");
@@ -230,8 +232,8 @@ public final class PortHighlightRenderer {
         }
         if (power) {
             if (pending != null) return NetworkHelper.canLinkPower(pending, e);
-            return e.kind() == Kind.GENERATOR || e.kind() == Kind.RACK_POWER || e.kind() == Kind.PC_POWER
-                    || e.kind() == Kind.PANEL_INPUT || e.kind() == Kind.PANEL_OUTPUT;
+            return e.kind() == Kind.GENERATOR || e.kind() == Kind.CONVERTER || e.kind() == Kind.RACK_POWER
+                    || e.kind() == Kind.PC_POWER || e.kind() == Kind.PANEL_INPUT || e.kind() == Kind.PANEL_OUTPUT;
         }
         if (hdmi) {
             if (pending != null) return NetworkHelper.canLinkHdmi(pending, e);
@@ -340,6 +342,8 @@ public final class PortHighlightRenderer {
                         add(out, level, new NetworkEndpoint(Kind.SERVER, pos.immutable(), -1), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof PowerGeneratorBlock) {
                         add(out, level, new NetworkEndpoint(Kind.GENERATOR, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
+                    } else if (state.getBlock() instanceof EnergyConverterBlock) {
+                        add(out, level, new NetworkEndpoint(Kind.CONVERTER, pos.immutable(), 0), lan, fiber, power, hdmi, usb, pending, via);
                     } else if (state.getBlock() instanceof PowerPanelBlock) {
                         BlockPos p = pos.immutable();
                         add(out, level, new NetworkEndpoint(Kind.PANEL_INPUT, p, 0), lan, fiber, power, hdmi, usb, pending, via);
