@@ -59,7 +59,7 @@ public final class CDBlocks {
                     .noOcclusion()));
 
     public static final DeferredBlock<EnergyConverterBlock> ENERGY_CONVERTER = BLOCKS.register("energy_converter",
-            () -> new EnergyConverterBlock(BlockBehaviour.Properties.of()
+            () -> com.createdatacenters.content.power.PowerCompat.createBlock(BlockBehaviour.Properties.of()
                     .mapColor(MapColor.METAL)
                     .strength(1.5f, 3.0f)
                     .sound(SoundType.METAL)

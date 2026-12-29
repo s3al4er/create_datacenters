@@ -33,6 +33,9 @@ public class PowerGeneratorRenderer implements BlockEntityRenderer<PowerGenerato
         float rpm = be.getLevel() == null ? 0f : PowerGeneratorBlock.findSignedRpm(be.getLevel(), be.getBlockPos());
         // Create's RPM unit: 1 RPM = 6 deg/s = 0.3 deg/tick.
         float angle = (gameTime + partialTick) * rpm * 0.3f;
+        // Create rotates kinetic blocks around the positive world axis. Our local shaft +Z is
+        // rotated to FACING, which points along the negative axis for NORTH/WEST.
+        if (facing.getAxisDirection() == Direction.AxisDirection.NEGATIVE) angle = -angle;
 
         pose.pushPose();
         pose.translate(0.5, 0.5, 0.5);

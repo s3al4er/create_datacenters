@@ -26,6 +26,7 @@ public class CreateDatacenters {
         CDCreativeTabs.register(modBus);
         modBus.addListener(NetworkSync::registerPayloads);
         modBus.addListener(EnergyConverterBlock::registerCapabilities);
+        com.createdatacenters.content.power.PowerCompat.register(modBus);
         modContainer.registerConfig(ModConfig.Type.SERVER, DcosConfig.SPEC);
         LOGGER.info("Create: Datacenters loaded");
     }

@@ -279,10 +279,12 @@
   "message.create_datacenters.router_access_denied": "Access denied: only the router owner and trusted players can change its settings (owner: %s)",
   "block.create_datacenters.energy_converter": "Energy Converter (FE -> DC Power)",
   "item.create_datacenters.energy_converter": "Energy Converter (FE -> DC Power)",
-  "tooltip.create_datacenters.energy_converter.hint": "Accepts FE from Create: Electro Energetics' Converter (load mode) or any FE storage; front port connects to power cables",
+  "tooltip.create_datacenters.energy_converter.hint": "Accepts FE from any FE storage (including Create: Electro Energetics' Converter in load mode) or directly from Create: Electro Energetics wires via the +/− posts on top; front port connects to power cables",
   "endpoint.create_datacenters.converter": "Energy converter",
   "port.create_datacenters.converter": "Energy converter power output",
   "message.create_datacenters.converter_status": "Energy converter: %s / %s FE (%s)",
   "message.create_datacenters.converter_running": "supplying power",
-  "message.create_datacenters.converter_stopped": "no FE stored"
+  "message.create_datacenters.converter_stopped": "no FE stored",
+  "tooltip.create_datacenters.energy_converter.node_negative": "Electro Energetics input (−)",
+  "tooltip.create_datacenters.energy_converter.node_positive": "Electro Energetics input (+)"
 }

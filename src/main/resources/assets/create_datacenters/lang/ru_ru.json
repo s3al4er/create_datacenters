@@ -279,10 +279,12 @@
   "message.create_datacenters.router_access_denied": "Доступ запрещён: менять настройки роутера могут только владелец и доверенные игроки (владелец: %s)",
   "block.create_datacenters.energy_converter": "Конвертер энергии (FE -> питание)",
   "item.create_datacenters.energy_converter": "Конвертер энергии (FE -> питание)",
-  "tooltip.create_datacenters.energy_converter.hint": "Принимает FE от Converter из Create: Electro Energetics (режим нагрузки) или любого FE-хранилища; передний порт подключается кабелем питания",
+  "tooltip.create_datacenters.energy_converter.hint": "Принимает FE от любого FE-хранилища (включая Converter из Create: Electro Energetics в режиме нагрузки) или напрямую от проводов Create: Electro Energetics через контакты +/− сверху; передний порт подключается кабелем питания",
   "endpoint.create_datacenters.converter": "Конвертер энергии",
   "port.create_datacenters.converter": "Выход питания конвертера энергии",
   "message.create_datacenters.converter_status": "Конвертер энергии: %s / %s FE (%s)",
   "message.create_datacenters.converter_running": "подаёт питание",
-  "message.create_datacenters.converter_stopped": "нет заряда FE"
+  "message.create_datacenters.converter_stopped": "нет заряда FE",
+  "tooltip.create_datacenters.energy_converter.node_negative": "Вход Create: Electro Energetics (−)",
+  "tooltip.create_datacenters.energy_converter.node_positive": "Вход Create: Electro Energetics (+)"
 }
