@@ -55,9 +55,15 @@ public class DeviceConfigScreen extends Screen {
     private EditBox deviceNumField;
     private EditBox lanPortField;
     private EditBox removeWanField;
+    private EditBox routerTrustField;
+    private EditBox routerPasswordField;
     private List<String> routerDevices = List.of();
     private List<String> routerForwards = List.of();
     private String routerSubnet = "192.168.1.1/24";
+    private String routerOwner = "";
+    private boolean routerHasWifiPassword = false;
+    private String routerWifiSsid = "";
+    private int routerTrustLabelX, routerTrustLabelY, routerPasswordLabelX, routerPasswordLabelY;
     private int deviceScroll = 0;
     private int devHeaderY, devListTop, devListHeight, devRowHeight = 10, devRowsVisible = 6;
     private int fwdHeaderY, fwdListTop, fwdListHeight, fwdRowHeight = 13, fwdRowsVisible = 2;
@@ -95,7 +101,7 @@ public class DeviceConfigScreen extends Screen {
     private static String titleFor(int type) {
         return switch (type) {
             case GuiSyncPayload.TYPE_RIR -> "RIR - ISP Registry";
-            case GuiSyncPayload.TYPE_ROUTER -> "CPE Router - Port Forwarding";
+            case GuiSyncPayload.TYPE_ROUTER -> "CPE Router - Settings & WiFi";
             case GuiSyncPayload.TYPE_CORE -> "ISP Core Router (2U) - BGP";
             case GuiSyncPayload.TYPE_EDGE -> "ISP Edge Router / BNG (2U)";
             case GuiSyncPayload.TYPE_OLT -> "ISP OLT (2U)";
@@ -132,6 +138,9 @@ public class DeviceConfigScreen extends Screen {
             for (int i = 0; i < fwdCount && idx < v.size(); i++, idx++) fwds.add(v.get(idx));
             routerDevices = devs;
             routerForwards = fwds;
+            routerOwner = valueAt(v, idx, "");
+            routerHasWifiPassword = "1".equals(valueAt(v, idx + 1, "0"));
+            routerWifiSsid = valueAt(v, idx + 2, "");
         } else if (data.screen() == GuiSyncPayload.TYPE_SERVER) {
             List<String> v = data.values();
             serverOn = "1".equals(valueAt(v, 1, "0"));
@@ -198,6 +207,8 @@ public class DeviceConfigScreen extends Screen {
         deviceNumField = null;
         lanPortField = null;
         removeWanField = null;
+        routerTrustField = null;
+        routerPasswordField = null;
         trustField = null;
         passwordField = null;
         lineScroll = 0;
@@ -383,8 +394,10 @@ public class DeviceConfigScreen extends Screen {
     }
 
     private void initRouter() {
-        // Top: 3 status lines (27 px). Bottom: 3 compact control rows + message (69 px).
-        int row3Y = messageY - 3 - FIELD_H;
+        // Top: status lines (3 visible, scrollable). Bottom: 5 compact control rows + message.
+        int rowWifiY = messageY - 3 - FIELD_H;
+        int rowTrustY = rowWifiY - 2 - FIELD_H;
+        int row3Y = rowTrustY - 2 - FIELD_H;
         int row2Y = row3Y - 2 - FIELD_H;
         int row1Y = row2Y - 2 - FIELD_H;
         routerControlsTop = row1Y;
@@ -457,6 +470,35 @@ public class DeviceConfigScreen extends Screen {
         removeWanField = addBox("", x, row3Y, 52, 6);
         x += 52 + 6;
         addButton("Remove forward", x, row3Y, 88, BTN_H, () -> send(2, List.of(removeWanField.getValue())));
+
+        // Row 4: trust list (owner/trusted players may edit router settings).
+        int trustBtnW = 52;
+        int untrustBtnW = 60;
+        int trustButtonsStart = x0 + panelW - MARGIN - (trustBtnW + 4 + untrustBtnW);
+        int labelX = x0 + MARGIN;
+        routerTrustLabelX = labelX;
+        routerTrustLabelY = rowTrustY + 4;
+        int trustFieldX = labelX + this.font.width("Player:") + 4;
+        int trustFieldW = Math.max(70, trustButtonsStart - 4 - trustFieldX);
+        routerTrustField = addBox("", trustFieldX, rowTrustY, trustFieldW, 32);
+        addButton("Trust", trustButtonsStart, rowTrustY, trustBtnW, BTN_H, () -> send(4, List.of(routerTrustField.getValue())));
+        addButton("Untrust", trustButtonsStart + trustBtnW + 4, rowTrustY, untrustBtnW, BTN_H, () -> send(5, List.of(routerTrustField.getValue())));
+
+        // Row 5: masked WiFi password (WPA2 / Argon2id) + Set / Clear.
+        int setWifiBtnW = 94;
+        int clearWifiBtnW = 46;
+        int wifiButtonsStart = x0 + panelW - MARGIN - (setWifiBtnW + 4 + clearWifiBtnW);
+        routerPasswordLabelX = labelX;
+        routerPasswordLabelY = rowWifiY + 4;
+        int wifiFieldX = labelX + this.font.width("WiFi pass:") + 4;
+        int wifiFieldW = Math.max(70, wifiButtonsStart - 4 - wifiFieldX);
+        routerPasswordField = addBox("", wifiFieldX, rowWifiY, wifiFieldW, 128);
+        routerPasswordField.setFormatter((value, cursor) -> FormattedCharSequence.forward("*".repeat(value.length()), Style.EMPTY));
+        addButton("Set WiFi pass", wifiButtonsStart, rowWifiY, setWifiBtnW, BTN_H, () -> {
+            send(6, List.of(routerPasswordField.getValue()));
+            routerPasswordField.setValue("");
+        });
+        addButton("Clear", wifiButtonsStart + setWifiBtnW + 4, rowWifiY, clearWifiBtnW, BTN_H, () -> send(6, List.of("")));
     }
 
     private void initServer() {
@@ -560,7 +602,8 @@ public class DeviceConfigScreen extends Screen {
         boolean ok = message.startsWith("Saved") || message.startsWith("Registered") || message.startsWith("Removed")
                 || message.startsWith("Forward added") || message.startsWith("Internet transit")
                 || message.startsWith("SSH root password") || message.startsWith("Trusted")
-                || message.startsWith("Public access") || message.startsWith("Server powered");
+                || message.startsWith("WiFi") || message.startsWith("Public access")
+                || message.startsWith("Server powered");
         gui.drawString(this.font, clip(message, panelW - 2 * MARGIN), x0 + MARGIN, my, ok ? 0xFF7FE7A0 : 0xFFFF7A7A, false);
     }
 
@@ -661,6 +704,8 @@ public class DeviceConfigScreen extends Screen {
         }
 
         drawInlineLabels(gui);
+        gui.drawString(this.font, "Player:", routerTrustLabelX, routerTrustLabelY, 0xFF8FB8C4, false);
+        gui.drawString(this.font, "WiFi pass:", routerPasswordLabelX, routerPasswordLabelY, 0xFF8FB8C4, false);
         drawMessage(gui, messageY);
     }
 

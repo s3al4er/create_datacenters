@@ -6,6 +6,7 @@ import com.createdatacenters.content.network.ManagedSwitchBlockEntity;
 import com.createdatacenters.content.network.ManagedSwitchConfig;
 import com.createdatacenters.content.isp.IspRegistryData;
 import com.createdatacenters.content.isp.RackDevices;
+import com.createdatacenters.content.laptop.LaptopBlock;
 import com.createdatacenters.content.pc.PcBlock;
 import com.createdatacenters.content.power.PowerGeneratorBlock;
 import com.createdatacenters.content.power.PowerPanelBlockEntity;
@@ -17,12 +18,17 @@ import com.createdatacenters.content.server.ServerBlockEntity;
 import com.createdatacenters.content.server.ServerData;
 import com.createdatacenters.content.isp.RackDevices;
 import com.createdatacenters.util.Ipv4Util;
+import com.createdatacenters.util.PasswordHasher;
 import com.createdatacenters.util.PingResult;
 import com.createdatacenters.util.RackLayout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.Map;
 
@@ -184,6 +190,10 @@ public final class NetworkEngine {
     /** All CPE routers reachable from an endpoint (laptop / server) through direct LAN links and switch chains. */
     public static List<BlockPos> routersForEndpoint(Level level, NetworkData net, NetworkEndpoint start) {
         Set<BlockPos> routers = new LinkedHashSet<>();
+        if (start.kind() == Kind.LAPTOP || start.kind() == Kind.PC) {
+            BlockPos wifiRouter = wifiRouterFor(level, net, start.pos());
+            if (wifiRouter != null) routers.add(wifiRouter);
+        }
         Deque<SwitchDomain> domains = new ArrayDeque<>();
         Set<SwitchDomain> visited = new LinkedHashSet<>();
         for (NetworkEndpoint partner : net.partnersOf(start)) {
@@ -306,6 +316,116 @@ public final class NetworkEngine {
     public static boolean ontOnline(Level level, NetworkData net, BlockPos ontPos) {
         NetworkEndpoint edge = findEdgeForOnt(level, net, ontPos);
         return edge != null && edgeOnline(level, net, edge);
+    }
+
+    // --- WiFi --------------------------------------------------------------------------------
+
+    public static boolean isWifiComputer(Level level, BlockPos pos) {
+        Block block = level.getBlockState(pos).getBlock();
+        return block instanceof LaptopBlock || block instanceof PcBlock;
+    }
+
+    public static boolean isWifiRouter(Level level, BlockPos pos) {
+        return level.getBlockState(pos).getBlock() instanceof RouterBlock;
+    }
+
+    /** Router a computer is wirelessly associated with, if the router and device still exist and are in range. */
+    @Nullable
+    public static BlockPos wifiRouterFor(Level level, NetworkData net, BlockPos devicePos) {
+        BlockPos routerPos = net.wifiRouterFor(devicePos);
+        if (routerPos == null) return null;
+        if (!level.isLoaded(devicePos) || !level.isLoaded(routerPos)) return null;
+        if (!isWifiComputer(level, devicePos) || !isWifiRouter(level, routerPos)) return null;
+        if (!NetworkData.withinWifiRange(devicePos, routerPos)) return null;
+        return routerPos;
+    }
+
+    public static boolean isOnWifi(Level level, NetworkData net, NetworkEndpoint endpoint) {
+        if (endpoint.kind() != Kind.LAPTOP && endpoint.kind() != Kind.PC) return false;
+        return wifiRouterFor(level, net, endpoint.pos()) != null;
+    }
+
+    public record WifiNetwork(BlockPos routerPos, String ssid, boolean secured, double distance) {}
+
+    /** WiFi routers within 64 blocks of a laptop/PC, nearest first. Only loaded chunks are scanned. */
+    public static List<WifiNetwork> wifiNetworksNear(Level level, BlockPos devicePos) {
+        List<WifiNetwork> out = new ArrayList<>();
+        Set<BlockPos> seen = new LinkedHashSet<>();
+        int minCx = (devicePos.getX() - (int) NetworkData.WIFI_RADIUS) >> 4;
+        int maxCx = (devicePos.getX() + (int) NetworkData.WIFI_RADIUS) >> 4;
+        int minCz = (devicePos.getZ() - (int) NetworkData.WIFI_RADIUS) >> 4;
+        int maxCz = (devicePos.getZ() + (int) NetworkData.WIFI_RADIUS) >> 4;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (!(be instanceof RouterBlockEntity router)) continue;
+                    BlockPos routerPos = be.getBlockPos().immutable();
+                    if (!NetworkData.withinWifiRange(devicePos, routerPos)) continue;
+                    if (!isWifiRouter(level, routerPos)) continue;
+                    if (!seen.add(routerPos)) continue;
+                    double dist = Math.sqrt(devicePos.distSqr(routerPos));
+                    out.add(new WifiNetwork(routerPos, router.wifiSsid(), router.hasWifiPassword(), dist));
+                }
+            }
+        }
+        out.sort(Comparator.comparingDouble(WifiNetwork::distance));
+        return out;
+    }
+
+    public static String wifiConnect(Level level, NetworkData net, BlockPos devicePos, String ssid, String password) {
+        if (!isWifiComputer(level, devicePos)) return "wifi: this device has no wireless adapter";
+        List<WifiNetwork> networks = wifiNetworksNear(level, devicePos);
+        if (networks.isEmpty()) return "wifi: no networks found within 64 blocks";
+        WifiNetwork chosen = null;
+        String wanted = ssid == null ? "" : ssid.trim();
+        if (!wanted.isEmpty()) {
+            for (WifiNetwork n : networks) {
+                if (n.ssid().equalsIgnoreCase(wanted)) {
+                    chosen = n;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                return "wifi: network '" + wanted + "' not found (use 'wifi scan')";
+            }
+        } else {
+            chosen = networks.get(0);
+        }
+        if (!(level.getBlockEntity(chosen.routerPos()) instanceof RouterBlockEntity router)) {
+            return "wifi: router unavailable";
+        }
+        if (router.hasWifiPassword()) {
+            if (password == null || password.isEmpty()) {
+                return "wifi: authentication failed for " + chosen.ssid() + " (password required)";
+            }
+            if (!PasswordHasher.verify(password, router.wifiPasswordHash())) {
+                return "wifi: authentication failed for " + chosen.ssid() + " (wrong password)";
+            }
+        }
+        boolean changed = net.setWifiRouter(devicePos, chosen.routerPos());
+        if (changed) NetworkData.broadcast(level);
+        String sec = router.hasWifiPassword() ? "WPA2/Argon2id" : "open";
+        return "Connected to WiFi '" + chosen.ssid() + "' (" + sec + ", router at "
+                + chosen.routerPos().toShortString() + ", " + String.format(Locale.ROOT, "%.1f", chosen.distance()) + " blocks)";
+    }
+
+    public static String wifiDisconnect(NetworkData net, Level level, BlockPos devicePos) {
+        if (!net.removeWifiDevice(devicePos)) return "wifi: not connected";
+        NetworkData.broadcast(level);
+        return "Disconnected from WiFi";
+    }
+
+    public static String wifiStatus(Level level, NetworkData net, BlockPos devicePos) {
+        if (!isWifiComputer(level, devicePos)) return "wifi: this device has no wireless adapter";
+        BlockPos routerPos = wifiRouterFor(level, net, devicePos);
+        if (routerPos == null) return "wlan0: disconnected";
+        if (!(level.getBlockEntity(routerPos) instanceof RouterBlockEntity router)) return "wlan0: disconnected";
+        double dist = Math.sqrt(devicePos.distSqr(routerPos));
+        return "wlan0: connected to '" + router.wifiSsid() + "' ("
+                + (router.hasWifiPassword() ? "WPA2/Argon2id" : "open") + "), router at "
+                + routerPos.toShortString() + ", " + String.format(Locale.ROOT, "%.1f", dist) + " blocks";
     }
 
     // --- CPE router / LAN --------------------------------------------------------------------
@@ -523,19 +643,8 @@ public final class NetworkEngine {
     }
 
     public static boolean computerHasInternet(Level level, NetworkData net, NetworkEndpoint computer) {
-        for (NetworkEndpoint partner : net.partnersOf(computer)) {
-            if (partner.kind() == Kind.ROUTER_PORT) {
-                if (routerHasInternet(level, net, partner.pos())) return true;
-            } else if (partner.kind() == Kind.SWITCH_PORT) {
-                if (switchHasInternetUplink(level, net, partner.pos())) return true;
-            } else if (partner.kind() == Kind.PLAIN_SWITCH_PORT) {
-                if (plainSwitchOnline(level, net, partner.pos(), RackLayout.plainSwitchSlot(partner.port()))) return true;
-            } else if (partner.kind() == Kind.STANDALONE_SWITCH_PORT) {
-                if (standaloneSwitchOnline(level, net, partner.pos())) return true;
-            } else if (partner.kind() == Kind.MANAGED_SWITCH_PORT) {
-                SwitchDomain d = domainOf(level, partner);
-                if (d != null && domainHasInternetUplink(level, net, d)) return true;
-            }
+        for (BlockPos routerPos : routersForEndpoint(level, net, computer)) {
+            if (routerHasInternet(level, net, routerPos)) return true;
         }
         return false;
     }
@@ -559,6 +668,11 @@ public final class NetworkEngine {
             for (NetworkEndpoint e : new NetworkEndpoint[]{link.a(), link.b()}) {
                 if (e.kind() == Kind.LAPTOP && laptopHasInternet(level, net, e.pos())) out.add(e.pos());
             }
+        }
+        for (NetworkData.WifiClient w : net.wifiClients()) {
+            BlockPos p = w.device();
+            if (level.isLoaded(p) && level.getBlockState(p).getBlock() instanceof LaptopBlock
+                    && laptopHasInternet(level, net, p)) out.add(p);
         }
         return new ArrayList<>(out);
     }
@@ -791,6 +905,15 @@ public final class NetworkEngine {
                 }
             }
         }
+        for (NetworkData.WifiClient w : net.wifiClients()) {
+            if (!w.router().equals(routerPos)) continue;
+            BlockPos devPos = w.device();
+            if (!level.isLoaded(devPos)) continue;
+            BlockState ds = level.getBlockState(devPos);
+            if (!(ds.getBlock() instanceof LaptopBlock || ds.getBlock() instanceof PcBlock)) continue;
+            if (!NetworkData.withinWifiRange(devPos, routerPos)) continue;
+            found.add(new NetworkEndpoint(ds.getBlock() instanceof PcBlock ? Kind.PC : Kind.LAPTOP, devPos, 0));
+        }
         Ipv4Util.Cidr subnet = level.getBlockEntity(routerPos) instanceof com.createdatacenters.content.network.RouterBlockEntity be
                 ? Ipv4Util.parseCidr(be.getLanSubnet()) : null;
         List<String> keys = new ArrayList<>();
@@ -818,10 +941,10 @@ public final class NetworkEngine {
                 }
             } else if (ep.kind() == Kind.PC) {
                 label = "PC (" + ep.pos().getX() + "," + ep.pos().getY() + "," + ep.pos().getZ() + ")";
-                services.add("LAN client");
+                services.add(wifiRouterFor(level, net, ep.pos()) != null ? "WiFi client" : "LAN client");
             } else {
                 label = "Laptop (" + ep.pos().getX() + "," + ep.pos().getY() + "," + ep.pos().getZ() + ")";
-                services.add("LAN client");
+                services.add(wifiRouterFor(level, net, ep.pos()) != null ? "WiFi client" : "LAN client");
             }
             out.add(new LanDevice(keys.get(i), label, ip, services, ep));
         }
@@ -1042,7 +1165,7 @@ public final class NetworkEngine {
 
         List<BlockPos> routers = routersForEndpoint(level, net, source);
         if (routers.isEmpty()) {
-            return PingResult.error("ping: connect: Network is unreachable (no LAN cable to a router)");
+            return PingResult.error("ping: connect: Network is unreachable (no LAN/WiFi connection to a router)");
         }
 
         // Same LAN: router gateway and DHCP devices (server must be powered on to reply).

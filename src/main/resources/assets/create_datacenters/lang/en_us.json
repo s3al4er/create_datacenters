@@ -58,7 +58,7 @@
   "tooltip.create_datacenters.fiber_cable.hint": "Fiber only: Core Router <-> Core Router (BGP peer), Core Router <-> Edge Router <-> OLT <-> ONT; click holders to route through them",
   "item.create_datacenters.ethernet_switch": "Ethernet Switch (1U)",
   "tooltip.create_datacenters.ethernet_switch.hint": "Shift+RMB to mount in a rack; 8 LAN ports, can be chained with other switches",
-  "tooltip.create_datacenters.router.hint": "Internet source: 4 LAN ports on the back; RMB shows port usage",
+  "tooltip.create_datacenters.router.hint": "Internet source: 4 LAN ports on the back and WiFi (64-block radius); RMB opens settings (owner/trusted only)",
   "tooltip.create_datacenters.generator.hint": "Needs Create rotation on any side; RMB shows RPM and status",
   "tooltip.create_datacenters.lan_cable.hint": "RMB a port on the router / rack switch / server, then RMB the second port; LAN segments up to 100 blocks, each holder starts a new segment",
   "tooltip.create_datacenters.cable_holder.hint": "Click with any cable between two ports to route the cable through it",
@@ -275,5 +275,6 @@
   "category.create_datacenters.isp": "Provider",
   "block.create_datacenters.fillable_holder": "Fillable Cable Holder",
   "item.create_datacenters.fillable_holder": "Fillable Cable Holder",
-  "tooltip.create_datacenters.fillable_holder.hint": "RMB with any block to copy its texture; Shift+RMB clears it. Click with a cable to route through it"
+  "tooltip.create_datacenters.fillable_holder.hint": "RMB with any block to copy its texture; Shift+RMB clears it. Click with a cable to route through it",
+  "message.create_datacenters.router_access_denied": "Access denied: only the router owner and trusted players can change its settings (owner: %s)"
 }

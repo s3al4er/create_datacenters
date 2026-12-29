@@ -33,7 +33,10 @@ Current version: **0.1.5**.
   its rear power input. RMB the powered-on monitor or the keyboard opens the PC's DCOS terminal. The PC also
   has a LAN port like the laptop, and its DCOS hardware profile reflects the installed parts. The desktop RTX 4090 card can also be installed into an open server
   chassis, sharing the server's 8 PCIe x16 slots with the H100 NVL cards.
-- **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), fiber
+- **Networking & ISP** — LAN cables (router / rack switch / 1U switch / server / laptop), **router WiFi**
+  (64-block radius, WPA2 password stored as an Argon2id hash, owner/trusted-player router settings GUI;
+  laptop/PC shell: `wifi scan`, `wifi connect <ssid> <password>`, `wifi status`, `wifi disconnect`, and
+  `ifconfig` shows `wlan0` when connected), fiber
   (Core ↔ Core eBGP, Core ↔ Edge ↔ OLT ↔ ONT), rack power from a kinetic Create generator,
   RIR registry terminal (ASN + IPv4 prefixes, owner-locked deletion), 2U ISP devices
   (Core Router, Edge Router/BNG, OLT) and a 1U 8-port Ethernet switch.

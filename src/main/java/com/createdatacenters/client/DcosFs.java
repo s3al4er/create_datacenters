@@ -206,7 +206,7 @@ public final class DcosFs {
                 "sh", "ash", "busybox", "ls", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "touch",
                 "grep", "find", "sed", "sort", "uniq", "head", "tail", "wc", "chmod", "ln", "echo",
                 "pwd", "date", "sleep", "kill", "ps", "mount", "df", "free", "uname", "hostname",
-                "ifconfig", "ip", "ping", "wget", "true", "false", "test", "expr"}) {
+                "ifconfig", "ip", "iwconfig", "ping", "wget", "wifi", "true", "false", "test", "expr"}) {
             files.put("/bin/" + applet, "");
             modes.put("/bin/" + applet, "lrwxrwxrwx");
         }

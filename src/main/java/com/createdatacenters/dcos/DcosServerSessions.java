@@ -374,6 +374,10 @@ public final class DcosServerSessions {
                 @Override public PingResult pingHost(String target, int count) { return screenPing(target, count); }
                 @Override public boolean hasRealInternet() { return screenHasRealInternet(); }
                 @Override public void requestSsh(String user, String host, int port) { beginSsh(user, host, port); }
+                @Override public String wifiScan() { return screenWifiScan(); }
+                @Override public String wifiConnect(String ssid, String password) { return screenWifiConnect(ssid, password); }
+                @Override public String wifiDisconnect() { return screenWifiDisconnect(); }
+                @Override public String wifiStatus() { return screenWifiStatus(); }
                 @Override public HardwareProfile hardware() { return Screen.this.hardware; }
                 @Override public void runLater(Runnable task) {
                     MinecraftServer srv = session.level.getServer();
@@ -679,10 +683,61 @@ public final class DcosServerSessions {
                         : session.endpoint();
                 NetworkEngine.IpConfig cfg = NetworkEngine.ipConfigForEndpoint(session.level, net, ep);
                 if (cfg == null) return null;
+                boolean wifi = !serverScreen && NetworkEngine.isOnWifi(session.level, net, ep);
                 return new DcosShell.NetConfig(cfg.ipv4(), cfg.prefix(), cfg.cidr(),
-                        cfg.gateway(), cfg.network(), cfg.broadcast(), cfg.netmask());
+                        cfg.gateway(), cfg.network(), cfg.broadcast(), cfg.netmask(), wifi);
             } catch (Throwable t) {
                 return null;
+            }
+        }
+
+        String screenWifiScan() {
+            if (serverScreen) return "wifi: server has no wireless adapter (use LAN/SSH)";
+            try {
+                NetworkData net = NetworkData.get(session.level);
+                List<NetworkEngine.WifiNetwork> networks = NetworkEngine.wifiNetworksNear(session.level, session.laptopPos);
+                if (networks.isEmpty()) return "wifi: no networks found within 64 blocks";
+                BlockPos connectedRouter = NetworkEngine.wifiRouterFor(session.level, net, session.laptopPos);
+                StringBuilder sb = new StringBuilder("SSID                        SECURITY        SIGNAL  DISTANCE\n");
+                for (NetworkEngine.WifiNetwork n : networks) {
+                    int signal = (int) Math.max(5, Math.round(100.0 * (1.0 - n.distance() / NetworkData.WIFI_RADIUS)));
+                    String connected = n.routerPos().equals(connectedRouter) ? "  *connected" : "";
+                    sb.append(String.format(Locale.ROOT, "%-27s %-15s %3d%%    %.1f m%s%n",
+                            n.ssid(), n.secured() ? "WPA2/Argon2id" : "open", signal, n.distance(), connected));
+                }
+                return sb.toString().stripTrailing();
+            } catch (Throwable t) {
+                return "wifi: scan failed";
+            }
+        }
+
+        String screenWifiConnect(String ssid, String password) {
+            if (serverScreen) return "wifi: server has no wireless adapter (use LAN/SSH)";
+            try {
+                NetworkData net = NetworkData.get(session.level);
+                return NetworkEngine.wifiConnect(session.level, net, session.laptopPos, ssid, password);
+            } catch (Throwable t) {
+                return "wifi: connection failed";
+            }
+        }
+
+        String screenWifiDisconnect() {
+            if (serverScreen) return "wifi: server has no wireless adapter (use LAN/SSH)";
+            try {
+                NetworkData net = NetworkData.get(session.level);
+                return NetworkEngine.wifiDisconnect(net, session.level, session.laptopPos);
+            } catch (Throwable t) {
+                return "wifi: disconnect failed";
+            }
+        }
+
+        String screenWifiStatus() {
+            if (serverScreen) return "wifi: server has no wireless adapter (use LAN/SSH)";
+            try {
+                NetworkData net = NetworkData.get(session.level);
+                return NetworkEngine.wifiStatus(session.level, net, session.laptopPos);
+            } catch (Throwable t) {
+                return "wlan0: disconnected";
             }
         }
 

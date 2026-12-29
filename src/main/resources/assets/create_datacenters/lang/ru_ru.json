@@ -58,7 +58,7 @@
   "tooltip.create_datacenters.fiber_cable.hint": "Только оптика: Core Router <-> Core Router (BGP-пир), Core Router <-> Edge Router <-> OLT <-> ONT; кликайте по держателям, чтобы провести кабель через них",
   "item.create_datacenters.ethernet_switch": "Ethernet-свич (1U)",
   "tooltip.create_datacenters.ethernet_switch.hint": "Shift+ПКМ — установить в стойку; 8 LAN-портов, можно соединять в цепочки",
-  "tooltip.create_datacenters.router.hint": "Источник интернета: 4 LAN-порта сзади; ПКМ — сколько портов занято",
+  "tooltip.create_datacenters.router.hint": "Источник интернета: 4 LAN-порта сзади и WiFi (радиус 64 блока); ПКМ открывает настройки (только владелец/доверенные)",
   "tooltip.create_datacenters.generator.hint": "Нужно вращение Create с любой стороны; ПКМ — обороты и статус",
   "tooltip.create_datacenters.lan_cable.hint": "ПКМ по порту роутера / свича стойки / сервера, затем ПКМ по второму порту; сегмент LAN до 100 блоков, каждый держатель начинает новый сегмент",
   "tooltip.create_datacenters.cable_holder.hint": "Кликайте по нему любым кабелем между двумя портами, чтобы проложить кабель через него",
@@ -275,5 +275,6 @@
   "category.create_datacenters.isp": "Провайдер",
   "block.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
   "item.create_datacenters.fillable_holder": "Заполняемый держатель для кабелей",
-  "tooltip.create_datacenters.fillable_holder.hint": "ПКМ любым блоком — скопировать текстуру; Shift+ПКМ — очистить. Клик кабелем добавляет его в маршрут"
+  "tooltip.create_datacenters.fillable_holder.hint": "ПКМ любым блоком — скопировать текстуру; Shift+ПКМ — очистить. Клик кабелем добавляет его в маршрут",
+  "message.create_datacenters.router_access_denied": "Доступ запрещён: менять настройки роутера могут только владелец и доверенные игроки (владелец: %s)"
 }

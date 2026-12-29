@@ -41,6 +41,17 @@ public final class NetworkGui {
 
     public static void openRouterScreen(Player player, Level level, BlockPos pos) {
         if (!(player instanceof ServerPlayer sp)) return;
+        if (!(level.getBlockEntity(pos) instanceof RouterBlockEntity be)) return;
+        if (be.owner() == null) {
+            be.setOwner(sp.getUUID(), sp.getGameProfile().getName());
+            be.markChanged();
+        }
+        if (!be.canControl(sp.getUUID())) {
+            sp.displayClientMessage(Component.translatable("message.create_datacenters.router_access_denied",
+                    be.ownerName().isEmpty() ? "another player" : be.ownerName())
+                    .withStyle(net.minecraft.ChatFormatting.RED), true);
+            return;
+        }
         sendRouter(sp, level, pos, "");
     }
 
@@ -478,6 +489,12 @@ public final class NetworkGui {
         List<NetworkEngine.LanDevice> devices = NetworkEngine.routerLanDevices(level, net, pos);
         List<RouterBlockEntity.PortForward> forwards = be != null ? be.getForwards() : List.of();
         lines.add("LAN devices: " + devices.size() + " | Port forwards: " + forwards.size());
+        List<String> trustedNames = be != null ? new ArrayList<>(be.trusted().values()) : List.of();
+        lines.add("Owner: " + (be == null || be.ownerName().isEmpty() ? "unclaimed" : be.ownerName())
+                + " | Trusted: " + (trustedNames.isEmpty() ? "none" : String.join(", ", trustedNames)));
+        lines.add("WiFi: " + (be != null ? be.wifiSsid() : "-") + " | Radius: 64 blocks | Security: "
+                + (be != null && be.hasWifiPassword() ? "WPA2/Argon2id" : "OPEN (no password)"));
+        lines.add("WiFi clients: " + net.wifiDevicesFor(pos).size());
         RouterBlockEntity.PortForward sshForward = null;
         for (RouterBlockEntity.PortForward f : forwards) {
             if (f.lanPort() != 22) continue;
@@ -519,6 +536,9 @@ public final class NetworkGui {
             values.add(f.wanPort() + "|" + f.deviceLabel() + "|" + f.lanPort() + "|"
                     + (wanIp == null ? "" : wanIp) + "|" + targetIp);
         }
+        values.add(be != null ? be.ownerName() : "");
+        values.add(be != null && be.hasWifiPassword() ? "1" : "0");
+        values.add(be != null ? be.wifiSsid() : "");
         PacketDistributor.sendToPlayer(player, new GuiSyncPayload(GuiSyncPayload.TYPE_ROUTER, pos, 0, 0, lines, values, message));
     }
 
@@ -647,6 +667,16 @@ public final class NetworkGui {
     private static void handleRouterAction(GuiActionPayload action, ServerPlayer player) {
         Level level = player.level();
         if (!(level.getBlockEntity(action.pos()) instanceof RouterBlockEntity be)) return;
+        if (be.owner() == null) {
+            be.setOwner(player.getUUID(), player.getGameProfile().getName());
+            be.markChanged();
+        }
+        if (!be.canControl(player.getUUID())) {
+            player.displayClientMessage(Component.translatable("message.create_datacenters.router_access_denied",
+                    be.ownerName().isEmpty() ? "another player" : be.ownerName())
+                    .withStyle(net.minecraft.ChatFormatting.RED), true);
+            return;
+        }
         switch (action.action()) {
             case 0 -> {
                 List<String> v = pad(action.values(), 1);
@@ -695,6 +725,58 @@ public final class NetworkGui {
                 sendRouter(player, level, action.pos(), removed ? "Forward removed for WAN port " + wanPort : "No forward on WAN port " + wanPort);
             }
             case 3 -> sendRouter(player, level, action.pos(), "");
+            case 4 -> {
+                List<String> v = pad(action.values(), 1);
+                String name = v.get(0).trim();
+                if (name.isEmpty()) {
+                    sendRouter(player, level, action.pos(), "Enter a player name");
+                    return;
+                }
+                ServerPlayer online = player.server.getPlayerList().getPlayerByName(name);
+                java.util.UUID uuid = null;
+                String resolved = name;
+                if (online != null) {
+                    uuid = online.getUUID();
+                    resolved = online.getGameProfile().getName();
+                } else {
+                    var profile = player.server.getProfileCache().get(name);
+                    if (profile.isPresent()) {
+                        GameProfile gp = profile.get();
+                        uuid = gp.getId();
+                        resolved = gp.getName();
+                    }
+                }
+                if (uuid == null) {
+                    sendRouter(player, level, action.pos(), "Player not found: " + name);
+                    return;
+                }
+                be.trust(uuid, resolved);
+                be.markChanged();
+                sendRouter(player, level, action.pos(), "Trusted " + resolved);
+            }
+            case 5 -> {
+                List<String> v = pad(action.values(), 1);
+                String name = v.get(0).trim();
+                boolean removed = be.untrustByName(name);
+                if (removed) be.markChanged();
+                sendRouter(player, level, action.pos(), removed ? "Removed " + name + " from trust" : "Not trusted: " + name);
+            }
+            case 6 -> {
+                List<String> v = pad(action.values(), 1);
+                String password = v.get(0);
+                if (password.isEmpty()) {
+                    be.setWifiPasswordHash("");
+                    be.markChanged();
+                    NetworkData.disconnectWifiRouter(level, action.pos());
+                    sendRouter(player, level, action.pos(), "WiFi password cleared (open network)");
+                } else {
+                    be.setWifiPasswordHash(PasswordHasher.hash(password));
+                    be.markChanged();
+                    NetworkData.disconnectWifiRouter(level, action.pos());
+                    sendRouter(player, level, action.pos(),
+                            "WiFi password hashed with Argon2id (" + PasswordHasher.algorithmLabel() + ")");
+                }
+            }
             default -> sendRouter(player, level, action.pos(), "");
         }
     }

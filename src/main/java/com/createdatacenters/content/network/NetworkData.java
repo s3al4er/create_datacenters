@@ -26,6 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.saveddata.SavedData;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -47,7 +48,14 @@ public class NetworkData extends SavedData {
         }
     }
 
+    /** WiFi coverage radius around a CPE router, in blocks. */
+    public static final double WIFI_RADIUS = 64.0;
+
+    /** One wireless computer associated with a CPE router (laptop or desktop PC). */
+    public record WifiClient(BlockPos device, BlockPos router) {}
+
     private final List<Link> links = new ArrayList<>();
+    private final List<WifiClient> wifiClients = new ArrayList<>();
 
     public static NetworkData get(Level level) {
         if (level == null || level.isClientSide || level.getServer() == null) return new NetworkData();
@@ -68,7 +76,25 @@ public class NetworkData extends SavedData {
             }
             data.links.add(new Link(NetworkEndpoint.load(c.getCompound("a")), NetworkEndpoint.load(c.getCompound("b")), via));
         }
+        ListTag wifiTag = tag.getList("wifi", Tag.TAG_COMPOUND);
+        for (int i = 0; i < wifiTag.size(); i++) {
+            CompoundTag c = wifiTag.getCompound(i);
+            data.wifiClients.add(new WifiClient(readPos(c, "device"), readPos(c, "router")));
+        }
         return data;
+    }
+
+    private static CompoundTag writePos(BlockPos pos) {
+        CompoundTag c = new CompoundTag();
+        c.putInt("x", pos.getX());
+        c.putInt("y", pos.getY());
+        c.putInt("z", pos.getZ());
+        return c;
+    }
+
+    private static BlockPos readPos(CompoundTag c, String key) {
+        CompoundTag p = c.getCompound(key);
+        return new BlockPos(p.getInt("x"), p.getInt("y"), p.getInt("z"));
     }
 
     @Override
@@ -92,11 +118,79 @@ public class NetworkData extends SavedData {
             list.add(c);
         }
         tag.put("links", list);
+        ListTag wifiTag = new ListTag();
+        for (WifiClient w : wifiClients) {
+            CompoundTag c = new CompoundTag();
+            c.put("device", writePos(w.device()));
+            c.put("router", writePos(w.router()));
+            wifiTag.add(c);
+        }
+        tag.put("wifi", wifiTag);
         return tag;
     }
 
     public List<Link> links() {
         return List.copyOf(links);
+    }
+
+    public List<WifiClient> wifiClients() {
+        return List.copyOf(wifiClients);
+    }
+
+    @Nullable
+    public BlockPos wifiRouterFor(BlockPos device) {
+        if (device == null) return null;
+        for (WifiClient w : wifiClients) {
+            if (w.device().equals(device)) return w.router();
+        }
+        return null;
+    }
+
+    public List<BlockPos> wifiDevicesFor(BlockPos router) {
+        List<BlockPos> out = new ArrayList<>();
+        for (WifiClient w : wifiClients) {
+            if (w.router().equals(router)) out.add(w.device());
+        }
+        return out;
+    }
+
+    /** Associates a device with a WiFi router (null disconnects); returns true if changed. */
+    public boolean setWifiRouter(BlockPos device, @Nullable BlockPos router) {
+        BlockPos d = device.immutable();
+        BlockPos r = router == null ? null : router.immutable();
+        boolean changed = wifiClients.removeIf(w -> w.device().equals(d));
+        if (r != null) {
+            wifiClients.add(new WifiClient(d, r));
+            changed = true;
+        }
+        if (changed) setDirty();
+        return changed;
+    }
+
+    public boolean removeWifiDevice(BlockPos device) {
+        boolean changed = wifiClients.removeIf(w -> w.device().equals(device));
+        if (changed) setDirty();
+        return changed;
+    }
+
+    public boolean removeWifiRouter(BlockPos router) {
+        boolean changed = wifiClients.removeIf(w -> w.router().equals(router));
+        if (changed) setDirty();
+        return changed;
+    }
+
+    public static boolean withinWifiRange(BlockPos a, BlockPos b) {
+        long dx = (long) a.getX() - b.getX();
+        long dy = (long) a.getY() - b.getY();
+        long dz = (long) a.getZ() - b.getZ();
+        return dx * dx + dy * dy + dz * dz <= (long) (WIFI_RADIUS * WIFI_RADIUS);
+    }
+
+    /** Disconnects every wireless client of a router (used when its password changes or the router breaks). */
+    public static void disconnectWifiRouter(Level level, BlockPos router) {
+        if (level == null || level.isClientSide) return;
+        NetworkData data = get(level);
+        if (data.removeWifiRouter(router)) broadcast(level);
     }
 
     /** Removes all links of one mounted 2U device (all its fiber ports) and syncs clients. */
@@ -164,6 +258,21 @@ public class NetworkData extends SavedData {
             List<BlockPos> via = pruneVia(level, link.via());
             if (via != link.via()) {
                 links.set(indexOf(link), new Link(link.a(), link.b(), via));
+                changed = true;
+            }
+        }
+        Iterator<WifiClient> wit = wifiClients.iterator();
+        while (wit.hasNext()) {
+            WifiClient w = wit.next();
+            BlockPos device = w.device();
+            BlockPos router = w.router();
+            if (!level.isLoaded(device) || !level.isLoaded(router)) continue;
+            BlockState deviceState = level.getBlockState(device);
+            BlockState routerState = level.getBlockState(router);
+            boolean deviceOk = deviceState.getBlock() instanceof LaptopBlock || deviceState.getBlock() instanceof PcBlock;
+            boolean routerOk = routerState.getBlock() instanceof RouterBlock;
+            if (!deviceOk || !routerOk || !withinWifiRange(device, router)) {
+                wit.remove();
                 changed = true;
             }
         }
@@ -374,7 +483,9 @@ public class NetworkData extends SavedData {
     }
 
     public void removeAt(BlockPos pos) {
-        if (links.removeIf(link -> link.a().pos().equals(pos) || link.b().pos().equals(pos))) setDirty();
+        boolean changed = links.removeIf(link -> link.a().pos().equals(pos) || link.b().pos().equals(pos));
+        changed |= wifiClients.removeIf(w -> w.device().equals(pos) || w.router().equals(pos));
+        if (changed) setDirty();
     }
 
     public void removeEndpoint(NetworkEndpoint endpoint) {

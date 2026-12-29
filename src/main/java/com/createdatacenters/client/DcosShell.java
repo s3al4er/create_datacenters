@@ -56,7 +56,11 @@ import java.util.regex.PatternSyntaxException;
 public final class DcosShell {
     /** IPv4 configuration assigned to this device by its CPE router LAN. */
     public record NetConfig(String ipv4, int prefix, String cidr, String gateway, String network,
-                            String broadcast, String netmask) {}
+                            String broadcast, String netmask, boolean wifi) {
+        public String iface() {
+            return wifi ? "wlan0" : "eth0";
+        }
+    }
 
     public interface Host {
         void print(String text);
@@ -92,6 +96,24 @@ public final class DcosShell {
         /** Called by the {@code ssh} applet; the terminal prompts for a password and sends the auth request. */
         default void requestSsh(String user, String host, int port) {
             print("ssh: not supported on this host");
+        }
+
+        /** WiFi scan output for the {@code wifi scan} applet. */
+        default String wifiScan() {
+            return "wifi: not supported on this host";
+        }
+
+        /** Connects to a WiFi network by SSID (empty = nearest) using the given password. */
+        default String wifiConnect(String ssid, String password) {
+            return "wifi: not supported on this host";
+        }
+
+        default String wifiDisconnect() {
+            return "wifi: not supported on this host";
+        }
+
+        default String wifiStatus() {
+            return "wifi: not supported on this host";
         }
 
         /** Hardware this DCOS instance runs on (laptop or a specific assembled server). */
@@ -140,13 +162,13 @@ public final class DcosShell {
             "ash", "base64", "basename", "busybox", "cat", "chgrp", "chmod", "chown", "clear", "cmp", "cp",
             "cut", "date", "dcllm", "dd", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr",
             "false", "find", "free", "grep", "groups", "halt", "head", "hexdump", "hostname", "id",
-            "ifconfig", "ip", "kill", "killall", "less", "ln", "ls", "lsmod", "lspci", "lsusb",
+            "ifconfig", "ip", "iwconfig", "kill", "killall", "less", "ln", "ls", "lsmod", "lspci", "lsusb",
             "lua", "md5sum", "mkdir", "mktemp", "more", "mount", "mv", "nano", "netstat", "nslookup", "nvidia-smi", "od",
             "passwd", "ping", "poweroff", "printenv", "printf", "ps", "pwd", "python", "python3",
             "readlink", "realpath", "reboot", "reset", "rm", "rmdir", "route", "sed", "seq", "sh",
             "sha256sum", "sleep", "sort", "ssh", "stat", "su", "sync", "tail", "tee", "test", "top",
             "touch", "tr", "tree", "true", "tty", "type", "umount", "uname", "uniq", "unset", "uptime",
-            "vi", "vim", "w", "wc", "wget", "which", "who", "whoami", "xxd", "yes");
+            "vi", "vim", "w", "wc", "wget", "which", "who", "whoami", "wifi", "xxd", "yes");
 
     private static final String DISTRO = "DCOS";
     private static final String VERSION = "1.0";
@@ -777,6 +799,8 @@ public final class DcosShell {
             case "ping": return "ping: pipes/redirection are not supported";
             case "ssh": return cmdSsh(args);
             case "wget": return cmdWget(args);
+            case "wifi": return cmdWifi(args);
+            case "iwconfig": return host.wifiStatus();
             case "env": return cmdEnv(args, false);
             case "printenv": return cmdEnv(args, true);
             case "export": return cmdExport(args);
@@ -809,7 +833,7 @@ public final class DcosShell {
                 + "  hexdump xxd cmp diff mktemp chmod chown dd curl\n"
                 + "  nano vi vim\n"
                 + "  uname hostname whoami id groups tty who w date uptime free ps top kill pidof\n"
-                + "  dmesg lsmod lspci lsusb mount umount sync ifconfig ip route netstat nslookup ping wget ssh nvidia-smi\n"
+                + "  dmesg lsmod lspci lsusb mount umount sync ifconfig ip route netstat nslookup ping wget ssh wifi iwconfig nvidia-smi\n"
                 + "  env printenv export unset set which type history yes seq expr printf clear reset\n"
                 + "  python python3 lua dcllm sleep jobs\n"
                 + "  reboot poweroff halt exit logout busybox sh\n"
@@ -2159,12 +2183,15 @@ public final class DcosShell {
                     + "          UP BROADCAST MULTICAST  MTU:1500  Metric:1\n"
                     + "          RX packets:0 errors:0 dropped:0 overruns:0 frame:0\n"
                     + "          TX packets:0 errors:0 dropped:0 overruns:0 carrier:0\n"
-                    + "          no IPv4 address (cable/ISP uplink down)\n\n"
+                    + "          no IPv4 address (no LAN/WiFi connection or ISP uplink down)\n\n"
                     + "lo        Link encap:Local Loopback\n"
                     + "          inet addr:127.0.0.1  Mask:255.0.0.0\n"
                     + "          UP LOOPBACK RUNNING  MTU:65536  Metric:1";
         }
-        return "eth0      Link encap:Ethernet  HWaddr 02:DC:05:00:00:02\n"
+        String iface = cfg.iface();
+        String encap = cfg.wifi() ? "IEEE 802.11" : "Ethernet";
+        String hwaddr = cfg.wifi() ? "02:DC:05:00:00:03" : "02:DC:05:00:00:02";
+        return String.format(Locale.ROOT, "%-9s Link encap:%s  HWaddr %s%n", iface, encap, hwaddr)
                 + "          inet addr:" + cfg.ipv4() + "  Bcast:" + cfg.broadcast() + "  Mask:" + cfg.netmask() + "\n"
                 + "          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1\n"
                 + "          RX packets:128 errors:0 dropped:0 overruns:0 frame:0\n"
@@ -2179,10 +2206,10 @@ public final class DcosShell {
                 + "Destination     Gateway         Genmask         Flags Metric Ref    Use Iface\n");
         NetConfig cfg = host.netConfig();
         if (cfg != null) {
-            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s UG    0      0        0 eth0%n",
-                    "0.0.0.0", cfg.gateway(), "0.0.0.0"));
-            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s U     0      0        0 eth0",
-                    cfg.network(), "0.0.0.0", cfg.netmask()));
+            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s UG    0      0        0 %s%n",
+                    "0.0.0.0", cfg.gateway(), "0.0.0.0", cfg.iface()));
+            sb.append(String.format(Locale.ROOT, "%-15s %-15s %-15s U     0      0        0 %s",
+                    cfg.network(), "0.0.0.0", cfg.netmask(), cfg.iface()));
         }
         return sb.toString();
     }
@@ -2193,29 +2220,53 @@ public final class DcosShell {
         boolean up = cfg != null;
         String state = up ? "UP" : "DOWN";
         String flags = up ? "BROADCAST,MULTICAST,UP,LOWER_UP" : "NO-CARRIER,BROADCAST,MULTICAST,UP";
+        String iface = cfg != null ? cfg.iface() : "eth0";
+        String linkType = "wlan0".equals(iface) ? "ieee802.11" : "ether";
+        String hwaddr = "wlan0".equals(iface) ? "02:dc:05:00:00:03" : "02:dc:05:00:00:02";
         if (sub.equals("link") || sub.equals("l")) {
             return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
                     + "    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n"
-                    + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state " + state + "\n"
-                    + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff";
+                    + "2: " + iface + ": <" + flags + "> mtu 1500 qdisc pfifo_fast state " + state + "\n"
+                    + "    link/" + linkType + " " + hwaddr + " brd ff:ff:ff:ff:ff:ff";
         }
         if (sub.equals("route") || sub.equals("r")) {
             if (cfg == null) return "ip: RTNETLINK answers: Network is unreachable";
-            return "default via " + cfg.gateway() + " dev eth0\n"
-                    + cfg.network() + "/" + cfg.prefix() + " dev eth0 scope link src " + cfg.ipv4();
+            return "default via " + cfg.gateway() + " dev " + iface + "\n"
+                    + cfg.network() + "/" + cfg.prefix() + " dev " + iface + " scope link src " + cfg.ipv4();
         }
         if (!up) {
             return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
                     + "    inet 127.0.0.1/8 scope host lo\n"
                     + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state DOWN\n"
                     + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff\n"
-                    + "    (no IPv4 address - connect LAN cable to a router)";
+                    + "    (no IPv4 address - connect a LAN cable or use 'wifi connect')";
         }
         return "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN\n"
                 + "    inet 127.0.0.1/8 scope host lo\n"
-                + "2: eth0: <" + flags + "> mtu 1500 qdisc pfifo_fast state UP\n"
-                + "    link/ether 02:dc:05:00:00:02 brd ff:ff:ff:ff:ff:ff\n"
-                + "    inet " + cfg.cidr() + " brd " + cfg.broadcast() + " scope global eth0";
+                + "2: " + iface + ": <" + flags + "> mtu 1500 qdisc pfifo_fast state UP\n"
+                + "    link/" + linkType + " " + hwaddr + " brd ff:ff:ff:ff:ff:ff\n"
+                + "    inet " + cfg.cidr() + " brd " + cfg.broadcast() + " scope global " + iface;
+    }
+
+    private String cmdWifi(List<String> args) {
+        String sub = args.size() > 1 ? args.get(1).toLowerCase(Locale.ROOT) : "status";
+        return switch (sub) {
+            case "scan" -> host.wifiScan();
+            case "connect" -> {
+                String ssid = "";
+                String password = "";
+                if (args.size() == 3) {
+                    password = args.get(2);
+                } else if (args.size() >= 4) {
+                    ssid = args.get(2);
+                    password = args.get(3);
+                }
+                yield host.wifiConnect(ssid, password);
+            }
+            case "disconnect" -> host.wifiDisconnect();
+            case "status" -> host.wifiStatus();
+            default -> "usage: wifi [scan | connect <ssid> <password> | connect <password> | disconnect | status]";
+        };
     }
 
     private String cmdSsh(List<String> args) {
